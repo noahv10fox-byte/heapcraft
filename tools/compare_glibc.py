@@ -164,8 +164,12 @@ def probe_unsorted(lib: Allocator, size: int = 0x500) -> dict:
             "fd_in_heap": low <= fd < high, "heap": [low, high]}
 
 
-def probe_split(lib: Allocator, big: int = 0x500, small: int = 0x100) -> dict:
-    """Free a big chunk, then allocate a smaller one from it."""
+def probe_split(lib: Allocator, big: int = 0x500, small: int = 0x2F0) -> dict:
+    """Free a big chunk, then allocate a smaller one from it.
+
+    The small size is not used by any other probe, so tcache cannot answer the
+    second malloc from a leftover entry: it has to split the freed chunk.
+    """
     low, high = heap_range()
     base = lib.malloc(big)
     lib.free(base)

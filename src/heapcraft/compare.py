@@ -35,9 +35,11 @@ def _sizes(report: dict, profile: Profile, problems: list[str]) -> None:
         if entry["chunk"] != want:
             problems.append(f"sizes: malloc({size}) gives chunk 0x{entry['chunk']:x}, "
                             f"the model says 0x{want:x}")
-        if entry["chunk"] - BORROWED != int(size, 16):
-            problems.append(f"sizes: chunk 0x{entry['chunk']:x} leaves less usable "
-                            f"space than the 0x{size} request")
+        request = int(size, 16)
+        if entry["chunk"] - BORROWED < request:
+            problems.append(f"sizes: chunk 0x{entry['chunk']:x} leaves "
+                            f"0x{entry['chunk'] - BORROWED:x} usable bytes, less than "
+                            f"the 0x{request:x} request")
 
 
 def _tcache(report: dict, profile: Profile, problems: list[str]) -> None:
