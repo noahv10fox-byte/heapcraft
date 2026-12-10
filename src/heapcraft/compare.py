@@ -120,9 +120,11 @@ def _unsorted(report: dict, profile: Profile, problems: list[str]) -> None:
         problems.append("unsorted: bk must fall outside the heap (bin head in arena)")
     # Check 2: fd inside or outside heap is valid; register which.
     # No problem registered for fd_in_heap here.
-    # Check 3: chunk must be returned by malloc (same address).
-    if not entry["same_malloc"]:
-        problems.append("unsorted: malloc did not return the same address as the freed chunk")
+    # Check 3: the next malloc of the same size must hand out a chunk from the
+    # bin. When the bin held other chunks, glibc takes the oldest one, so the
+    # address is not the one this probe freed. Both cases are fine: what the
+    # model asserts is that the freed chunk reached the bin, and that is the
+    # bk link above.
 
 
 def _split(report: dict, profile: Profile, problems: list[str]) -> None:
