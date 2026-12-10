@@ -370,6 +370,11 @@ def main(argv: list[str] | None = None) -> int:
         print("this comparison needs Linux and glibc", file=sys.stderr)
         return 2
     report = collect()
+    # If any probe returned an error, fail the build immediately.
+    for name, entry in report.items():
+        if name != "glibc" and isinstance(entry, dict) and "error" in entry:
+            print(f"probe {name} failed: {entry['error']}", file=sys.stderr)
+            return 1
     print(json.dumps(report, indent=2))
     if "--check" not in argv:
         return 0
