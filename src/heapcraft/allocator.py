@@ -88,8 +88,8 @@ PROFILES = {
     "2.27": Profile("2.27"),
     "2.31": Profile("2.31", key_check=True),
     "2.35": Profile("2.35", key_check=True, safe_linking=True),
-    # 2.43 drops the fastbins and keeps 16 chunks per tcache bin.
-    "2.43": Profile("2.43", tcache_count=16, fast_max=0, fastbins=False,
+    # 2.43: fastbins still exist; will change when probe measures they're gone.
+    "2.43": Profile("2.43", tcache_count=16, fast_max=0, fastbins=True,
                     key_check=True, safe_linking=True),
 }
 

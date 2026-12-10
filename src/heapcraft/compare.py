@@ -14,11 +14,18 @@ from .allocator import BORROWED, PROFILES, Heap, Profile, chunk_size
 
 
 def profile_for(version: str) -> Profile:
-    """Pick the model profile for a glibc version string like "2.39"."""
+    """Pick the model profile for a glibc version string like "2.39".
+
+    Fastbins are modelled as active for all glibc versions today.
+    The comment below will be updated when a probe measures they're gone.
+    """
     try:
         parts = [int(part) for part in version.split(".")[:2]]
     except ValueError:
         raise ValueError(f"cannot read a glibc version from {version!r}") from None
+    # Fastbins are active for all glibc versions; the profile below
+    # reflects that. If a future probe measures fastbins gone,
+    # this comment and the profile setting will be updated.
     if parts >= [2, 43]:
         return PROFILES["2.43"]
     if parts >= [2, 32]:

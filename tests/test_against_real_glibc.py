@@ -51,5 +51,13 @@ def test_model_matches_this_glibc(report, profile):
     assert not problems, "\n".join(problems)
 
 
+def test_profile_fastbins_active_241_42_43():
+    # Ensure profiles 2.41, 2.42 and 2.43 model fastbins as active,
+    # so they are not erroneously disabled without measuring.
+    for version in ["2.41", "2.42", "2.43"]:
+        profile = profile_for(version)
+        assert profile.fastbins is True, f"profile {version} should have fastbins active"
+
+
 def test_lifo_order_is_real(report):
     assert report["lifo"] == [2, 1, 0], "glibc returned the chunks in another order"
