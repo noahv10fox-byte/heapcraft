@@ -197,6 +197,9 @@ def probe_split(lib: Allocator, big: int = 0x500, small: int = 0x2F0) -> dict:
     guard chunk follows the big one, so the free cannot merge into the top chunk.
     """
     low, high = heap_range()
+    # Take any chunk a earlier probe left free in this size class, so the split
+    # below can only come from the chunk this probe frees.
+    lib.malloc(big)
     base = lib.malloc(big)
     lib.malloc(0x30)  # guard
     lib.free(base)
