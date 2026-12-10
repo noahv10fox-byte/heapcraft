@@ -153,8 +153,7 @@ def probe_tcache(lib: Allocator, size: int = 0x70, count: int = 17) -> dict:
             "key_is_zero": marker == b"\x00" * 8}
 
 
-LIMIT_SCRIPT = """
-import ctypes, sys
+LIMIT_SCRIPT = """import ctypes, sys
 size, count = int(sys.argv[1]), int(sys.argv[2])
 libc = ctypes.CDLL(None)
 libc.malloc.restype = ctypes.c_void_p
@@ -187,20 +186,22 @@ def probe_tcache_limit(report: dict) -> dict:
     if limit == default_tcache_limit and glibc_version:
         import sys
         print(f"warning: unknown glibc version {glibc_version}, using default tcache limit {default_tcache_limit}", file=sys.stderr)
-    # Use a focused count range around the expected limit for the version.
-    # Start just below the expected limit and find the first count that doesn't
-    # trigger the double-free abort.
-    start_count = max(1, limit - 2)
-    counts_to_try = list(range(start_count, limit + 5))
-    for count in counts_to_try:
+    # Find the tcache limit by testing counts: the first count that triggers
+    # a double-free error is the tcache limit. Test from 1 upward and return
+    # the last count that does NOT trigger the error, plus 1 (the count that
+    # does trigger it is the limit).
+    for count in range(1, limit + 6):
         result = subprocess.run([sys.executable, "-c", LIMIT_SCRIPT, str(0x70), str(count)],
                                 capture_output=True, text=True, check=False)
         error = result.stderr.lower()
-        if "double free detected in tcache" not in error:
-            lines = [line for line in result.stderr.splitlines() if line.strip()]
-            return {"limit": count, "count": count,
-                    "message": lines[-1] if lines else f"exited {result.returncode}"}
-    return {"limit": limit, "count": limit,
+        if "double free detected in tcache" in error:
+            # This count triggers double-free, so the limit is count - 1
+            found_limit = count - 1
+            return {"limit": found_limit if found_limit >= 1 else 1,
+                    "count": count,
+                    "message": f"tcache limit {found_limit} for {glibc_version}"}
+    # If no double-free was triggered even at limit + 5, return the expected limit
+    return {"limit": limit, "count": limit + 1,
             "message": f"at limit {limit} for {glibc_version}"}
 
 
@@ -300,8 +301,7 @@ def probe_split(lib: Allocator, big: int = 0x1000, small: int = 0x500) -> dict:
             "remainder_links_arena": bool(same) and fd == bk and not (low <= fd < high)}
 
 
-DOUBLE_FREE = """
-import ctypes
+DOUBLE_FREE = """import ctypes
 libc = ctypes.CDLL(None)
 libc.malloc.restype = ctypes.c_void_p
 libc.malloc.argtypes = [ctypes.c_size_t]
@@ -322,7 +322,6 @@ def probe_double_free() -> dict:
             "message": "double free detected in tcache" in error}
 
 
-
 def _drain_tcache(lib: Allocator, limit: int = default_tcache_limit) -> list[int]:
     """Empty every tcache bin and keep its chunks allocated.
 
@@ -335,6 +334,7 @@ def _drain_tcache(lib: Allocator, limit: int = default_tcache_limit) -> list[int
         for _ in range(limit):
             held.append(lib.malloc(size))
     return held
+
 
 PROBES = (
     ("sizes", lambda lib, report: probe_sizes(lib)),
