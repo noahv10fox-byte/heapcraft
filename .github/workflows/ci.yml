@@ -31,9 +31,11 @@ jobs:
         run: python -m ruff check .
       - name: Test
         run: python -m pytest -q --tb=line --cov=tools --cov=allocator --cov=compare --cov=planner --cov=cli --cov-report=term-missing
-      - name: Report coverage
+      - name: Report coverage (Linux only)
+        if: runner.os == 'Linux'
         run: python -m pytest --cov-report=term-missing --cov-report=json -q --tb=line
-      - name: Enforce coverage threshold >= 75%
+      - name: Enforce coverage threshold >= 75% (Linux only)
+        if: runner.os == 'Linux'
         run: python -m json.tool coverage.json | python -c "
 import json, sys
 data = json.load(sys.stdin)
