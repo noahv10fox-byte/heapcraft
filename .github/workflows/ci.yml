@@ -51,11 +51,11 @@ jobs:
         run: python -m pytest -q --tb=line tests/test_against_real_glibc.py
       - name: Report glibc version and status
         if: always()
-        run: python3 -B -c "
-import ctypes, sys
-libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6')
-libc.gnu_get_libc_version.restype = ctypes.c_char_p
-v = libc.gnu_get_libc_version().decode()
-sys.stderr.write('glibc version on CI: ' + v + '\\n')
-"
+        run: |
+          python3 -B - <<'PY'
+          import ctypes, ctypes.util, sys
+          libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6')
+          libc.gnu_get_libc_version.restype = ctypes.c_char_p
+          print('glibc version on CI:', libc.gnu_get_libc_version().decode())
+          PY
 
