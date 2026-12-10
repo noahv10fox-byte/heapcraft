@@ -1,0 +1,136 @@
+"""Compare a real-glibc report with the model.
+
+`tools/compare_glibc.py` records what the running libc does.
+`compare_with_model` turns those facts into a list of differences against the
+profile in `heapcraft.allocator`. An empty list means the model matches.
+
+Both the command line tool and the Linux test suite use this module, so they can
+never disagree about what "matching" means.
+"""
+
+from __future__ import annotations
+
+from .allocator import BORROWED, PROFILES, Heap, Profile, chunk_size
+
+
+def profile_for(version: str) -> Profile:
+    """Pick the model profile for a glibc version string like "2.39"."""
+    try:
+        parts = [int(part) for part in version.split(".")[:2]]
+    except ValueError:
+        raise ValueError(f"cannot read a glibc version from {version!r}") from None
+    if parts >= [2, 32]:
+        return PROFILES["2.35"]
+    if parts >= [2, 29]:
+        return PROFILES["2.31"]
+    return PROFILES["2.27"]
+
+
+def _sizes(report: dict, profile: Profile, problems: list[str]) -> None:
+    for size, entry in sorted(report["sizes"].items()):
+        if "error" in entry:
+            problems.append(f"sizes: {size} failed: {entry['error']}")
+            continue
+        want = chunk_size(int(size, 16))
+        if entry["chunk"] != want:
+            problems.append(f"sizes: malloc({size}) gives chunk 0x{entry['chunk']:x}, "
+                            f"the model says 0x{want:x}")
+        if entry["chunk"] - BORROWED != int(size, 16):
+            problems.append(f"sizes: chunk 0x{entry['chunk']:x} leaves less usable "
+                            f"space than the 0x{size} request")
+
+
+def _tcache(report: dict, profile: Profile, problems: list[str]) -> None:
+    entry = report["tcache"]
+    if "error" in entry:
+        problems.append(f"tcache: {entry['error']}")
+        return
+    if entry["key_is_zero"] and profile.key_check:
+        problems.append("tcache: the key field is zero, but this glibc writes a key")
+        return
+    if not entry["key_is_zero"] and not profile.key_check:
+        problems.append("tcache: the key field is written, but the model says it is not")
+    if entry["with_key"] != profile.tcache_count:
+        problems.append(f"tcache: glibc kept {entry['with_key']} chunks, "
+                        f"the model says {profile.tcache_count}")
+
+
+def _boundary(report: dict, profile: Profile, problems: list[str]) -> None:
+    entry = report["boundary"]
+    if "error" in entry:
+        problems.append(f"boundary: {entry['error']}")
+        return
+    if report["tcache"].get("key_is_zero"):
+        return  # without a key, a freed chunk cannot be told apart from a fastbin one
+    for size, item in sorted(entry["sizes"].items()):
+        expected = item["chunk"] <= profile.tcache_max
+        if item["in_tcache"] != expected:
+            problems.append(f"boundary: size {size} in tcache is {item['in_tcache']}, "
+                            f"the model says {expected} (chunk 0x{item['chunk']:x})")
+
+
+def _safe_linking(report: dict, profile: Profile, problems: list[str]) -> None:
+    entry = report["safe_linking"]
+    if "error" in entry:
+        problems.append(f"safe_linking: {entry['error']}")
+        return
+    expected = Heap(profile).link_value(entry["second"], entry["first"])
+    if entry["stored"] != expected:
+        problems.append(f"safe_linking: glibc stored 0x{entry['stored']:x}, "
+                        f"the model says 0x{expected:x}")
+    if entry["encoded"] != profile.safe_linking:
+        problems.append(f"safe_linking: encoded is {entry['encoded']}, "
+                        f"the model says {profile.safe_linking}")
+    if entry["plain"] == profile.safe_linking:
+        problems.append("safe_linking: the stored link is "
+                        f"{'not ' if profile.safe_linking else ''}a plain pointer, "
+                        f"the model says encoding is {profile.safe_linking}")
+
+
+def _unsorted(report: dict, profile: Profile, problems: list[str]) -> None:
+    entry = report["unsorted"]
+    if "error" in entry:
+        problems.append(f"unsorted: {entry['error']}")
+        return
+    if not entry["fd_equals_bk"]:
+        problems.append("unsorted: a single chunk must link to itself in the bin")
+    if entry["fd_in_heap"]:
+        problems.append("unsorted: the bin links point into the heap, not at the arena")
+
+
+def _split(report: dict, profile: Profile, problems: list[str]) -> None:
+    entry = report["split"]
+    if "error" in entry:
+        problems.append(f"split: {entry['error']}")
+        return
+    if not entry["same"]:
+        problems.append("split: a smaller request did not reuse the freed chunk")
+    if not entry["remainder_links_arena"]:
+        problems.append("split: the remainder did not go back to the unsorted bin")
+
+
+def _double_free(report: dict, profile: Profile, problems: list[str]) -> None:
+    entry = report["double_free"]
+    if "error" in entry:
+        problems.append(f"double_free: {entry['error']}")
+        return
+    if entry["aborted"] != profile.key_check:
+        problems.append("double_free: glibc "
+                        f"{'aborts' if entry['aborted'] else 'allows'} a tcache double "
+                        f"free, the model says {'aborts' if profile.key_check else 'allows'}")
+
+
+CHECKS = (_sizes, _tcache, _boundary, _safe_linking, _unsorted, _split, _double_free)
+
+
+def compare_with_model(report: dict, profile: Profile | None = None) -> list[str]:
+    """Return every difference between a glibc report and the model."""
+    if profile is None:
+        profile = profile_for(report["glibc"])
+    problems: list[str] = []
+    for check in CHECKS:
+        try:
+            check(report, profile, problems)
+        except (KeyError, TypeError, ValueError) as exc:
+            problems.append(f"{check.__name__}: could not read the report: {exc!r}")
+    return problems

@@ -2,12 +2,13 @@
 
 Run it on Linux:
 
-    python tools/compare_glibc.py
+    python tools/compare_glibc.py            # the facts, as JSON
+    python tools/compare_glibc.py --check     # also compare with the model
 
 It prints JSON with the facts the model in `heapcraft.allocator` claims to
 reproduce: chunk sizes, tcache order and limit, the tcache key, safe-linking,
-the unsorted bin and splitting. `tests/test_against_real_glibc.py` compares this
-report with the model, so a mismatch fails the CI.
+the unsorted bin and splitting. `--check` adds the list of differences and exits
+1 when the model and glibc disagree, so CI fails on a real mismatch.
 
 Every probe frees its chunks and reads them immediately. The process allocates
 almost nothing between those calls, so Python's own heap use does not disturb the
@@ -26,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from heapcraft.allocator import chunk_size, u64
+from heapcraft.compare import compare_with_model, profile_for
 
 SIZES = (0x18, 0x19, 0x48, 0x58, 0x100, 0x500)
 BOUNDARY = (0x3F0, 0x400, 0x410, 0x420)
@@ -86,13 +88,15 @@ def probe_sizes(lib: Allocator) -> dict:
 
 
 def probe_lifo(lib: Allocator, size: int = 0x48) -> list[int]:
-    """Free three chunks, then allocate three. Index order of the result."""
+    """Free three chunks, then allocate three. Record the index order."""
     pointers = [lib.malloc(size) for _ in range(3)]
     for pointer in pointers:
         lib.free(pointer)
     order = []
     for _ in range(3):
         pointer = lib.malloc(size)
+        if pointer not in pointers:
+            raise RuntimeError("malloc returned a chunk that was never freed")
         order.append(pointers.index(pointer))
     for pointer in pointers:
         lib.free(pointer)
@@ -162,13 +166,16 @@ def probe_split(lib: Allocator, big: int = 0x500, small: int = 0x100) -> dict:
     base = lib.malloc(big)
     lib.free(base)
     taken = lib.malloc(small)
-    remainder = taken + chunk_size(small)
-    fd = lib.qword(remainder)
-    bk = lib.qword(remainder, 8)
-    lib.free(taken)
-    return {"base": base, "taken": taken, "same": base == taken,
+    same = taken == base
+    fd = bk = 0
+    if same:
+        remainder = taken + chunk_size(small)
+        fd = lib.qword(remainder)
+        bk = lib.qword(remainder, 8)
+        lib.free(taken)
+    return {"base": base, "taken": taken, "same": same,
             "remainder_fd": fd, "remainder_bk": bk,
-            "remainder_links_arena": fd == bk and not (low <= fd < high)}
+            "remainder_links_arena": bool(same) and fd == bk and not (low <= fd < high)}
 
 
 DOUBLE_FREE = """
@@ -193,24 +200,48 @@ def probe_double_free() -> dict:
             "message": "double free detected in tcache" in error}
 
 
-def main() -> int:
+PROBES = (
+    ("sizes", lambda lib: probe_sizes(lib)),
+    ("lifo", lambda lib: probe_lifo(lib)),
+    ("tcache", lambda lib: probe_tcache(lib)),
+    ("boundary", lambda lib: probe_boundary(lib)),
+    ("safe_linking", lambda lib: probe_safe_linking(lib)),
+    ("unsorted", lambda lib: probe_unsorted(lib)),
+    ("split", lambda lib: probe_split(lib)),
+    ("double_free", lambda lib: probe_double_free()),
+)
+
+
+def collect() -> dict:
+    """Run every probe. A broken probe is reported, not fatal."""
+    lib = Allocator()
+    report = {"glibc": version()}
+    for name, probe in PROBES:
+        print(f"probe {name}", file=sys.stderr)
+        try:
+            report[name] = probe(lib)
+        except Exception as exc:  # a crashed probe must not hide the others
+            report[name] = {"error": f"{type(exc).__name__}: {exc}"}
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if not sys.platform.startswith("linux"):
         print("this comparison needs Linux and glibc", file=sys.stderr)
         return 2
-    lib = Allocator()
-    report = {
-        "glibc": version(),
-        "sizes": probe_sizes(lib),
-        "lifo": probe_lifo(lib),
-        "tcache": probe_tcache(lib),
-        "boundary": probe_boundary(lib),
-        "safe_linking": probe_safe_linking(lib),
-        "unsorted": probe_unsorted(lib),
-        "split": probe_split(lib),
-        "double_free": probe_double_free(),
-    }
+    report = collect()
     print(json.dumps(report, indent=2))
-    return 0
+    if "--check" not in argv:
+        return 0
+    problems = compare_with_model(report, profile_for(report["glibc"]))
+    if not problems:
+        print(f"model matches glibc {report['glibc']}", file=sys.stderr)
+        return 0
+    print(f"model does NOT match glibc {report['glibc']}:", file=sys.stderr)
+    for problem in problems:
+        print(f"  - {problem}", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":
