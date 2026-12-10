@@ -34,7 +34,7 @@ SIZES = (0x18, 0x19, 0x48, 0x58, 0x100, 0x500)
 BOUNDARY = (0x3F0, 0x400, 0x410, 0x420)
 # The counts to try when looking for the tcache limit. 7 was the default up to
 # 2.42, later releases keep more.
-LIMIT_COUNTS = (7, 15, 16, 17, 31, 32, 47, 63)
+LIMIT_COUNTS = (7, 15, 16, 17, 31, 32, 47, 63, 64, 127, 255, 511, 1023)
 # A chunk this size is above tcache_max, so it never comes from tcache and it
 # always sits after the chunk the probe allocated before it.
 GUARD = 0x420
