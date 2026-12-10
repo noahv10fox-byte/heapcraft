@@ -301,13 +301,16 @@ def probe_split(lib: Allocator, big: int = 0x1000, small: int = 0x500) -> dict:
     lib.free(base)
     taken = lib.malloc(small)
     same = taken == base
+    # The smaller request may come from the front or the back of the freed
+    # chunk, or from the top chunk when the layout sends it there. Report which.
+    inside = base <= taken < base + chunk_size(big)
     fd = bk = 0
     if same:
         remainder = taken + chunk_size(small)
         fd = lib.qword(remainder)
         bk = lib.qword(remainder, 8)
         lib.free(taken)
-    return {"base": base, "taken": taken, "same": same,
+    return {"base": base, "taken": taken, "same": same, "inside": inside,
             "remainder_fd": fd, "remainder_bk": bk,
             "remainder_links_arena": bool(same) and fd == bk and not (low <= fd < high)}
 
@@ -321,6 +324,18 @@ pointer = libc.malloc(0x48)
 libc.free(pointer)
 libc.free(pointer)
 """
+
+
+def probe_reuse(lib: Allocator, size: int = 0x500) -> dict:
+    """A request of the same size gets the chunk that was just freed back.
+
+    This is the stable claim about the free lists: no layout can change it.
+    """
+    pointer = lib.malloc(size)
+    lib.malloc(GUARD)
+    lib.free(pointer)
+    again = lib.malloc(size)
+    return {"pointer": pointer, "again": again, "reused": again == pointer}
 
 
 def probe_double_free() -> dict:
@@ -358,11 +373,12 @@ PROBES = (
     ("safe_linking", lambda lib, report: probe_safe_linking(lib)),
     ("unsorted", lambda lib, report: probe_unsorted(lib)),
     ("split", lambda lib, report: probe_split(lib)),
+    ("reuse", lambda lib, report: probe_reuse(lib)),
     ("double_free", lambda lib, report: probe_double_free()),
 )
 
 
-ISOLATED = ("unsorted", "split")
+ISOLATED = ("unsorted", "split", "reuse")
 
 
 def run_isolated(name: str) -> dict:

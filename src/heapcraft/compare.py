@@ -132,9 +132,9 @@ def _split(report: dict, profile: Profile, problems: list[str]) -> None:
     if "error" in entry:
         problems.append(f"split: {entry['error']}")
         return
-    # Check 1: taken must equal base (reuses the freed chunk).
-    if not entry["same"]:
-        problems.append("split: the smaller request did not reuse the freed chunk")
+    # The layout decides whether the smaller request comes from the freed chunk
+    # or from the top chunk, so `inside` is reported and not judged here. The
+    # stable claim is in the `reuse` probe.
     # Check 2: remainder links arena only if it's the only chunk in bin.
     # Otherwise it's valid for other chunks to be present.
     if entry["same"] and not entry["remainder_links_arena"]:
@@ -159,8 +159,21 @@ def _double_free(report: dict, profile: Profile, problems: list[str]) -> None:
                         f"free, the model says {'aborts' if profile.key_check else 'allows'}")
 
 
+def _reuse(report: dict, profile: Profile, problems: list[str]) -> None:
+    entry = report.get("reuse")
+    if not entry:
+        problems.append("reuse: the probe did not run")
+        return
+    if "error" in entry:
+        problems.append(f"reuse: {entry['error']}")
+        return
+    if not entry["reused"]:
+        problems.append("reuse: a request of the same size did not get the "
+                        "freed chunk back")
+
+
 CHECKS = (_sizes, _tcache, _limit, _overflow, _boundary, _safe_linking, _unsorted,
-          _split, _double_free)
+          _split, _reuse, _double_free)
 
 
 def compare_with_model(report: dict, profile: Profile | None = None) -> list[str]:
