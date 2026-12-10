@@ -63,7 +63,11 @@ class Allocator:
 
 def version() -> str:
     lib = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
-    return lib.gnu_get_libc_version().decode()
+    lib.gnu_get_libc_version.restype = ctypes.c_char_p
+    text = lib.gnu_get_libc_version()
+    if not text:  # the symbol is there but it returned nothing
+        raise RuntimeError("gnu_get_libc_version returned no text")
+    return text.decode()
 
 
 def heap_range() -> tuple[int, int]:
