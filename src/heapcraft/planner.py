@@ -1,0 +1,173 @@
+"""Plan a short sequence of heap operations that reaches a known primitive.
+
+The planner is breadth first over three operations: `malloc`, `free` and `edit`
+(write to a chunk, including a freed one). A goal is a property of the heap
+state. The search stops at the first plan that reaches it, so the result is the
+shortest plan for that goal, in this model.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections import deque
+from dataclasses import dataclass, field
+
+from .allocator import PROFILES, Heap, HeapError, Profile, p64
+
+MAX_NODES = 60_000
+
+GOALS = ("overlap", "poison", "leak")
+EDIT_VARIANTS = ("clear_key", "poison", "junk")
+
+
+@dataclass
+class Step:
+    kind: str            # "alloc", "free" or "edit"
+    arg: int = 0         # size for alloc, request id for free and edit
+    variant: str = ""    # edit only
+
+
+@dataclass
+class Plan:
+    goal: str
+    profile: Profile
+    steps: list[Step] = field(default_factory=list)
+    heap: Heap | None = None
+    nodes: int = 0
+    target: int = 0
+
+    def lines(self) -> list[str]:
+        """Replay the plan and describe every step with real addresses."""
+        heap = Heap(self.profile)
+        out = []
+        for index, step in enumerate(self.steps, 1):
+            if step.kind == "alloc":
+                rid = heap.malloc(step.arg)
+                out.append(f"{index:2}. {_name(rid)} = malloc(0x{step.arg:x})"
+                           f"        -> 0x{heap.by_rid[rid].addr:x}")
+            elif step.kind == "free":
+                chunk = heap.by_rid[step.arg]
+                where = chunk.addr
+                heap.free(step.arg)
+                out.append(f"{index:2}. free({_name(step.arg)})  (0x{where:x})"
+                           f" -> {chunk.where}")
+            else:
+                chunk = heap.by_rid[step.arg]
+                if step.variant == "clear_key":
+                    heap.edit(step.arg, b"\x00" * 8, 8)
+                    out.append(f"{index:2}. edit({_name(step.arg)}, 0, \"\")  "
+                               f"clear the tcache key at 0x{chunk.addr:x}")
+                elif step.variant == "poison":
+                    value = heap.link_value(chunk.addr, self.target)
+                    heap.edit(step.arg, p64(value), 0)
+                    out.append(f"{index:2}. edit({_name(step.arg)}, 0, "
+                               f"0x{value:x})  fd -> 0x{self.target:x}")
+                else:
+                    heap.edit(step.arg, b"A" * 8, 0)
+                    out.append(f"{index:2}. edit({_name(step.arg)}, 0, junk)")
+        return out
+
+
+def _name(rid: int) -> str:
+    return chr(ord("a") + rid) if rid < 26 else f"c{rid}"
+
+
+def _overlaps(heap: Heap) -> bool:
+    live = sorted((chunk.addr, chunk.size, rid)
+                  for rid, chunk in zip(sorted(heap.live_rids),
+                                        heap.live()))
+    for index in range(len(live) - 1):
+        start, size, _rid = live[index]
+        next_start, _next_size, _next_rid = live[index + 1]
+        if start + size - 0x8 > next_start:
+            return True
+    return False
+
+
+def _reaches(goal: str, heap: Heap, target: int) -> bool:
+    if goal == "overlap":
+        return _overlaps(heap)
+    if goal == "poison":
+        return any(chunk.addr == target for chunk in heap.live())
+    if goal == "leak":
+        return bool(heap.unsorted)
+    raise ValueError(f"unknown goal {goal!r}")
+
+
+def _apply(heap: Heap, step: Step, target: int) -> None:
+    if step.kind == "alloc":
+        heap.malloc(step.arg)
+        return
+    if step.kind == "free":
+        heap.free(step.arg)
+        return
+    if step.kind == "edit":
+        chunk = heap.by_rid.get(step.arg)
+        if chunk is None:
+            raise HeapError(f"no allocation {step.arg}")
+        if step.variant == "clear_key":
+            heap.edit(step.arg, b"\x00" * 8, 8)
+        elif step.variant == "poison":
+            heap.edit(step.arg, p64(heap.link_value(chunk.addr, target)), 0)
+        else:
+            heap.edit(step.arg, b"A" * 8, 0)
+        return
+    raise ValueError(f"unknown step {step.kind!r}")
+
+
+def _candidates(heap: Heap, size: int, max_chunks: int = 4) -> list[Step]:
+    """Operations to try, in the order most likely to help."""
+    out = [Step("alloc", size)] if heap.next_rid < max_chunks else []
+    for rid in sorted(heap.by_rid):
+        out.append(Step("free", rid))
+    for rid, chunk in sorted(heap.by_rid.items()):
+        if chunk.in_use:
+            continue  # an edit only matters once the chunk is in a bin
+        for variant in EDIT_VARIANTS:
+            out.append(Step("edit", rid, variant))
+    return out
+
+
+def plan(profile: Profile | str = PROFILES["2.31"], goal: str = "overlap",
+         size: int = 0x48, max_depth: int = 7, target: int = 0x7F0000002000,
+         max_nodes: int = MAX_NODES, max_chunks: int = 4) -> Plan | None:
+    """Find the shortest plan, or None. Raises ValueError for unknown goals."""
+    if isinstance(profile, str):
+        if profile not in PROFILES:
+            raise ValueError(f"unknown glibc profile {profile!r}; "
+                             f"choose from {', '.join(sorted(PROFILES))}")
+        profile = PROFILES[profile]
+    if goal not in GOALS:
+        raise ValueError(f"unknown goal {goal!r}; choose from {', '.join(GOALS)}")
+    if size < 1:
+        raise ValueError("size must be positive")
+    if max_depth < 1:
+        raise ValueError("max_depth must be at least 1")
+
+    start = Heap(profile)
+    start.signature()
+    queue = deque([(start, [])])
+    seen = {start.signature()}
+    nodes = 0
+    while queue:
+        heap, steps = queue.popleft()
+        if len(steps) >= max_depth:
+            continue
+        for step in _candidates(heap, size, max_chunks):
+            nodes += 1
+            if nodes > max_nodes:
+                return None
+            new_heap = copy.deepcopy(heap)
+            try:
+                _apply(new_heap, step, target)
+            except HeapError:
+                continue
+            new_steps = [*steps, step]
+            if _reaches(goal, new_heap, target):
+                return Plan(goal, profile, new_steps, new_heap, nodes, target)
+            signature = new_heap.signature()
+            if signature in seen:
+                continue
+            seen.add(signature)
+            queue.append((new_heap, new_steps))
+    return None

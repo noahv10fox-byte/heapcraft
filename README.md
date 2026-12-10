@@ -1,0 +1,167 @@
+# heapcraft
+
+[![CI](https://github.com/noahv10fox-byte/heapcraft/actions/workflows/ci.yml/badge.svg)](https://github.com/noahv10fox-byte/heapcraft/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+
+> **Model the glibc heap, then plan the shortest sequence of calls that reaches
+> a known primitive.**
+
+`heapcraft` is a small, readable model of glibc `malloc`: tcache, fastbins, the
+unsorted bin, the tcache key check and safe-linking. On top of it sits a planner
+that searches for heap operations that produce an overlap, a leak, or an
+allocation at an address you choose.
+
+It does not attack anything and it does not run a target. It shows you which
+`malloc`/`free`/write sequence produces the primitive you want, with the exact
+addresses and the exact bytes for the poisoned link.
+
+```sh
+$ heapcraft plan --target poison --glibc 2.35 --size 0x48
+ 1. a = malloc(0x48)        -> 0x555555001000
+ 2. free(a)  (0x555555001000) -> tcache
+ 3. edit(a, 0, 0x7f0555557001)  fd -> 0x7f0000002000
+ 4. b = malloc(0x48)        -> 0x555555001000
+ 5. c = malloc(0x48)        -> 0x7f0000002000
+```
+
+---
+
+## ⚠️ Scope note: read this first
+
+This tool is a **model and a planner**.
+
+- 🧠 It **simulates** the allocator in Python. No process starts, no memory is
+  allocated on a real heap, nothing is written to disk except your report.
+- 🌐 It opens **no sockets**.
+- 🛡️ It contains **no exploit, payload or shellcode**. The output is a list of
+  calls and addresses.
+- 🔒 A plan is a **hypothesis**, not a working exploit. Heap techniques depend on
+  the exact libc build, allocator version and application behaviour. Test in your
+  own lab.
+
+**Allowed use:** your own programs, CTF challenges, lab machines and targets
+inside a signed engagement scope.
+
+**Not allowed:** systems you do not own or have no written permission to test.
+Follow the law where you live. The authors accept no liability for misuse.
+
+---
+
+## 🧩 What the model reproduces
+
+| Rule | Detail |
+| --- | --- |
+| 📐 **Chunk size** | `request2size(req) = (req + 8 + 15) & ~15`, minimum `0x20` |
+| 🗂️ **tcache** | 7 entries per size, LIFO, sizes up to `0x410` |
+| ⚡ **fastbins** | LIFO, sizes up to `0x80`, used after tcache is full |
+| 🔁 **unsorted bin** | FIFO, links point at the arena, split when a smaller request fits |
+| 🔑 **Key check** | 2.29 and later abort on a tcache double free with the key intact |
+| 🔗 **Safe-linking** | 2.32 and later store `fd ^ (chunk >> 12)` |
+
+Modelled profiles: **2.27**, **2.31**, **2.35**. `heapcraft profiles` prints
+them.
+
+### What it does not reproduce
+
+Per-thread arenas, mmap chunks, `realloc`, the large bin index tree, backwards
+consolidation, `MALLOC_PERTURB_`, and the exact `tcache_key` value. A model can
+be wrong about a real build. That is why it is a planner and not a proof.
+
+---
+
+## 🚀 Quick start
+
+```sh
+python -m pip install .
+heapcraft plan --target overlap --glibc 2.31 --explain
+```
+
+```
+ 1. a = malloc(0x48)        -> 0x555555001000
+ 2. free(a)  (0x555555001000) -> tcache
+ 3. edit(a, 0, "")  clear the tcache key at 0x555555001000
+ 4. b = malloc(0x48)        -> 0x555555001000
+ 5. free(a)  (0x555555001000) -> tcache
+ 6. c = malloc(0x48)        -> 0x555555001000
+```
+
+`b` and `c` now point at the same memory. The plan also works when step 5 frees
+the stale handle: that is exactly what a use-after-free does.
+
+---
+
+## 🛠️ Options
+
+| Option | Meaning |
+| --- | --- |
+| `--target overlap` | Two live chunks share memory (default) |
+| `--target poison` | An allocation returns a chosen address |
+| `--target leak` | A chunk in the unsorted bin (its links point at the arena) |
+| `--glibc 2.27\|2.31\|2.35` | Behaviour to model (default 2.31) |
+| `--size BYTES` | Request size for every `malloc` (default `0x48`) |
+| `--depth N` | Longest plan in steps (default 7) |
+| `--target-addr ADDR` | Address for the poison goal (default `0x7f0000002000`) |
+| `--max-chunks N` | Stop after this many allocations (default 4) |
+| `--explain` | Print the final bins and live chunks |
+| `--json` | Machine-readable output |
+
+Exit codes: `0` plan found, `1` no plan, `2` bad input.
+
+---
+
+## 🧠 How the planner works
+
+1. **State.** A heap is a set of chunks, bins, a top pointer and the ids the
+   program still holds. Bins are linked through the user area, at the same
+   offsets glibc uses, so a write to a freed chunk changes the bin.
+2. **Search.** Breadth first over `malloc(size)`, `free(id)` and
+   `edit(id, bytes)`. An edit is only tried on a freed chunk, because that is the
+   use-after-free the technique needs. The first plan that reaches the goal is
+   the shortest.
+3. **Report.** The plan is replayed on a fresh heap so every line shows the real
+   address, the bin the chunk went to, and the exact value written.
+
+---
+
+## 📏 Limits
+
+- The planner tries a fixed request size. Mixed-size tricks (splitting, size
+  mismatch) need a manual session.
+- Only three edit payloads are tried: clear the key, poison the link, junk.
+- One operation per plan step. A real exploit usually needs a read primitive
+  before the write.
+- `--depth` above 8 searches a large space. The planner stops at 60,000 nodes.
+
+### Compare against a real glibc (Linux)
+
+`tools/probe_glibc.py` calls the real `malloc`/`free` through `ctypes` and prints
+the tcache order and the stored links. Run it on a Linux box to check that the
+model matches your libc:
+
+```sh
+python tools/probe_glibc.py
+```
+
+It is not part of the test suite, because it needs the target libc.
+
+---
+
+## 🧑‍💻 Development
+
+```sh
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
+
+```
+src/heapcraft/allocator.py   the glibc model
+src/heapcraft/planner.py     search and plan reporting
+src/heapcraft/cli.py         command line
+tests/                       allocator and planner tests, plus the glibc comparison
+tools/probe_glibc.py         Linux-only comparison against the real libc
+```
+
+## 📄 License
+
+MIT. See [LICENSE](LICENSE).

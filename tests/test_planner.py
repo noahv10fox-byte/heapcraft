@@ -1,0 +1,101 @@
+"""Tests for the planner and the command line."""
+
+import json
+
+import pytest
+
+from heapcraft.cli import main
+from heapcraft.planner import plan
+
+
+def test_unknown_goal_is_rejected():
+    with pytest.raises(ValueError):
+        plan("2.31", "not-a-goal")
+
+
+def test_unknown_profile_is_rejected():
+    with pytest.raises(ValueError):
+        plan("1.0", "overlap")
+
+
+def test_leak_plan():
+    result = plan("2.31", "leak", size=0x500, max_depth=3)
+    assert result is not None
+    assert result.steps[0].kind == "alloc"
+    assert result.steps[1].kind == "free"
+    assert result.heap.unsorted
+
+
+def test_overlap_plan_without_key_check():
+    result = plan("2.27", "overlap", size=0x48, max_depth=6)
+    assert result is not None, "glibc 2.27 allows the tcache double free"
+    assert any(line.startswith(" 2.") for line in result.lines())
+
+
+def test_overlap_plan_needs_the_key_clear():
+    result = plan("2.31", "overlap", size=0x48, max_depth=7)
+    assert result is not None
+    variants = [step.variant for step in result.steps if step.kind == "edit"]
+    assert "clear_key" in variants
+    addresses = [chunk.addr for chunk in result.heap.live()]
+    assert len(addresses) != len(set(addresses)), "two live chunks overlap"
+
+
+def test_poison_plan_with_safe_linking():
+    target = 0x7F0000002000
+    result = plan("2.35", "poison", size=0x48, max_depth=8, target=target)
+    assert result is not None
+    variants = [step.variant for step in result.steps if step.kind == "edit"]
+    assert "poison" in variants
+    assert any(chunk.addr == target for chunk in result.heap.live())
+
+
+def test_plan_lines_have_addresses():
+    result = plan("2.31", "overlap", size=0x48, max_depth=7)
+    lines = result.lines()
+    assert lines[0].startswith(" 1. a = malloc(0x48)")
+    assert "0x" in lines[0]
+    assert any("free(a)" in line for line in lines)
+
+
+def test_plan_respects_the_depth():
+    shallow = plan("2.31", "poison", size=0x48, max_depth=2)
+    assert shallow is None
+
+
+def test_cli_plan(capsys):
+    assert main(["plan", "--target", "overlap", "--glibc", "2.27"]) == 0
+    out = capsys.readouterr()
+    assert "malloc(0x48)" in out.out
+    assert "overlap" in out.err
+
+
+def test_cli_plan_json(capsys):
+    assert main(["plan", "--target", "overlap", "--glibc", "2.31", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["goal"] == "overlap"
+    assert payload["glibc"] == "2.31"
+    assert payload["steps"]
+
+
+def test_cli_no_plan(capsys):
+    assert main(["plan", "--target", "poison", "--depth", "2"]) == 1
+    assert "no plan" in capsys.readouterr().err
+
+
+def test_cli_profiles(capsys):
+    assert main(["profiles"]) == 0
+    out = capsys.readouterr().out
+    assert "2.35" in out
+    assert "safe-linking on" in out
+
+
+def test_cli_bad_size(capsys):
+    assert main(["plan", "--size", "0"]) == 2
+    assert "positive" in capsys.readouterr().err
+
+
+def test_cli_help():
+    with pytest.raises(SystemExit) as exc:
+        main(["--help"])
+    assert exc.value.code == 0

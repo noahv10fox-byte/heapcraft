@@ -1,0 +1,332 @@
+"""A model of the glibc heap.
+
+This is a model, not the real allocator. It reproduces the layout rules that
+exploitation techniques depend on:
+
+* 16-byte aligned chunks, 0x10 header, 0x20 minimum size;
+* tcache bins hold up to 7 chunks, last in first out;
+* fastbins hold chunks up to 0x80 bytes, last in first out;
+* the unsorted bin is first in first out and its chunk links point at the arena;
+* the tcache double-free check from 2.29 (the "key" field);
+* safe-linking from 2.32 (fd is stored as `ptr ^ (chunk >> 12)`).
+
+It does not reproduce arena locks, mmap chunks, per-thread arenas, the large
+bin index tree, or consolidation beyond the next chunk. Bin links live in the
+user area, at the same offsets glibc uses, so a write to a freed chunk changes
+the bin exactly as it does in the real allocator.
+
+The model works with user pointers: `malloc` returns an address, and the 0x10
+header before that address is tracked inside the chunk record.
+"""
+
+from __future__ import annotations
+
+import struct
+from dataclasses import dataclass, field
+
+MASK64 = (1 << 64) - 1
+# A chunk has a 0x10 header, but the prev_size field can be borrowed by the
+# previous chunk, so glibc charges 8 bytes: request2size(req) = (req+8+15)&~15.
+HEADER = 0x10
+BORROWED = 0x8
+MIN_CHUNK = 0x20
+
+# Any non-zero pattern works as the tcache key. glibc uses a pointer to
+# tcache_key, which is non-zero in practice.
+TCACHE_TAG = b"CRAFTKEY"
+
+
+def p64(value: int) -> bytes:
+    return struct.pack("<Q", value & MASK64)
+
+
+def u64(data: bytes) -> int:
+    if len(data) < 8:
+        return 0
+    return struct.unpack("<Q", data[:8])[0]
+
+
+def chunk_size(request: int) -> int:
+    """Return the chunk size for a request, including the 0x10 header."""
+    if request < 1:
+        raise HeapError("a request must be at least 1 byte")
+    size = (request + BORROWED + 15) & ~15
+    return max(size, MIN_CHUNK)
+
+
+class HeapError(Exception):
+    """The operation is not valid for this heap."""
+
+
+class DoubleFree(HeapError):
+    """glibc would abort here."""
+
+
+@dataclass(frozen=True)
+class Profile:
+    """The glibc behaviours that change between releases."""
+
+    version: str
+    tcache_count: int = 7
+    tcache_max: int = 0x410
+    fast_max: int = 0x80
+    key_check: bool = False      # 2.29 and later
+    safe_linking: bool = False   # 2.32 and later
+
+    def describe(self) -> str:
+        return (f"glibc {self.version}: tcache {self.tcache_count} entries up to "
+                f"0x{self.tcache_max:x}, fastbins up to 0x{self.fast_max:x}, "
+                f"key check {'on' if self.key_check else 'off'}, "
+                f"safe-linking {'on' if self.safe_linking else 'off'}")
+
+
+PROFILES = {
+    "2.27": Profile("2.27"),
+    "2.31": Profile("2.31", key_check=True),
+    "2.35": Profile("2.35", key_check=True, safe_linking=True),
+}
+
+
+@dataclass
+class Chunk:
+    """One chunk, seen from its user pointer."""
+
+    addr: int
+    size: int
+    user: bytearray = field(default_factory=bytearray)
+    in_use: bool = True
+    where: str = "user"  # user, tcache, fastbin, unsorted, small, outside
+    rid: int = -1
+    prev_inuse: bool = True
+
+    @property
+    def user_size(self) -> int:
+        return max(0, self.size - BORROWED)
+
+
+class Heap:
+    """A single-arena heap with tcache, fastbins and the unsorted bin."""
+
+    def __init__(self, profile: Profile = PROFILES["2.31"], base: int = 0x555555001000,
+                 arena: int = 0x7F0000000000):
+        self.profile = profile
+        self.base = base
+        self.top = base
+        self.arena = arena
+        self.chunks: dict[int, Chunk] = {}
+        self.by_rid: dict[int, Chunk] = {}
+        self.live_rids: set[int] = set()
+        self.tcache: dict[int, int | None] = {}
+        self.tcache_count: dict[int, int] = {}
+        self.fast: dict[int, int | None] = {}
+        self.unsorted: list[int] = []
+        self.small: dict[int, list[int]] = {}
+        self.next_rid = 0
+        self.log: list[str] = []
+
+    # -- internals ---------------------------------------------------------
+
+    def link_value(self, addr: int, pointer: int) -> int:
+        """The value to store at `addr` so that a bin link points at `pointer`."""
+        return self._encode(addr, pointer)
+
+    def _encode(self, addr: int, pointer: int) -> int:
+        if self.profile.safe_linking:
+            return (pointer ^ (addr >> 12)) & MASK64
+        return pointer
+
+    def _decode(self, addr: int, stored: int) -> int:
+        if self.profile.safe_linking:
+            return (stored ^ (addr >> 12)) & MASK64
+        return stored
+
+    def _at(self, addr: int, size: int) -> Chunk:
+        """Return the chunk at an address, or model one that the bins point at."""
+        chunk = self.chunks.get(addr)
+        if chunk is None:
+            chunk = Chunk(addr, size, bytearray(max(0, size - BORROWED)), in_use=False,
+                          where="outside")
+            self.chunks[addr] = chunk
+        return chunk
+
+    def _link(self, chunk: Chunk, head: int | None) -> None:
+        chunk.user[0:8] = p64(self._encode(chunk.addr, head or 0))
+
+    def _take_tcache(self, nb: int) -> Chunk | None:
+        head = self.tcache.get(nb)
+        if not head:
+            return None
+        chunk = self._at(head, nb)
+        following = self._decode(chunk.addr, u64(chunk.user[0:8]))
+        self.tcache[nb] = following or None
+        self.tcache_count[nb] = max(0, self.tcache_count.get(nb, 0) - 1)
+        return chunk
+
+    def _take_fastbin(self, nb: int) -> Chunk | None:
+        head = self.fast.get(nb)
+        if not head:
+            return None
+        chunk = self._at(head, nb)
+        self.fast[nb] = u64(chunk.user[0:8]) or None
+        return chunk
+
+    def _take_small(self, nb: int) -> Chunk | None:
+        bin_ = self.small.get(nb)
+        if not bin_:
+            return None
+        return self._at(bin_.pop(0), nb)
+
+    def _take_unsorted(self, nb: int) -> Chunk | None:
+        """Scan the unsorted bin from the most recently freed chunk.
+
+        glibc inserts at the head and starts its scan at `bin->bk`, so the last
+        chunk freed is examined first. A chunk that does not fit is sorted into
+        a small bin during the same scan.
+        """
+        index = len(self.unsorted) - 1
+        while index >= 0:
+            addr = self.unsorted[index]
+            chunk = self._at(addr, nb)
+            if chunk.size == nb:
+                del self.unsorted[index]
+                return chunk
+            if chunk.size >= nb + MIN_CHUNK:
+                del self.unsorted[index]
+                remainder = Chunk(chunk.addr + nb, chunk.size - nb,
+                                  bytearray(max(0, chunk.size - nb - BORROWED)),
+                                  in_use=False, where="unsorted")
+                remainder.user[0:8] = p64(self.arena)
+                remainder.user[8:16] = p64(self.arena)
+                self.chunks[remainder.addr] = remainder
+                self.unsorted.append(remainder.addr)
+                chunk.size = nb
+                chunk.user = chunk.user[:max(0, nb - BORROWED)]
+                chunk.user.extend(b"\x00" * (max(0, nb - BORROWED) - len(chunk.user)))
+                return chunk
+            del self.unsorted[index]
+            self.small.setdefault(chunk.size, []).append(addr)
+            index -= 1
+        return None
+
+    def _take_top(self, nb: int) -> Chunk:
+        chunk = Chunk(self.top, nb, bytearray(nb - BORROWED), in_use=False, where="top")
+        self.chunks[chunk.addr] = chunk
+        self.top += nb
+        return chunk
+
+    # -- public API --------------------------------------------------------
+
+    def malloc(self, size: int) -> int:
+        """Allocate a chunk and return its request id."""
+        if size > 0x100000:
+            raise HeapError("this model does not handle very large requests")
+        nb = chunk_size(size)
+        chunk = (self._take_tcache(nb) or self._take_fastbin(nb)
+                 or self._take_small(nb) or self._take_unsorted(nb)
+                 or self._take_top(nb))
+        rid = self.next_rid
+        self.next_rid += 1
+        chunk.in_use = True
+        chunk.where = "user"
+        chunk.rid = rid
+        self.by_rid[rid] = chunk
+        self.live_rids.add(rid)
+        self.log.append(f"malloc(0x{size:x}) = 0x{chunk.addr:x}")
+        return rid
+
+    def free(self, rid: int) -> None:
+        """Free a request. A second free is allowed unless glibc would abort."""
+        chunk = self.by_rid.get(rid)
+        if chunk is None:
+            raise HeapError(f"no allocation with id {rid}")
+        self.live_rids.discard(rid)
+        nb = chunk.size
+        profile = self.profile
+
+        if nb <= profile.tcache_max and self.tcache_count.get(nb, 0) < profile.tcache_count:
+            if profile.key_check and bytes(chunk.user[8:16]) == TCACHE_TAG:
+                raise DoubleFree(f"chunk 0x{chunk.addr:x} is already in tcache")
+            self._link(chunk, self.tcache.get(nb))
+            chunk.user[8:16] = TCACHE_TAG if profile.key_check else b"\x00" * 8
+            self.tcache[nb] = chunk.addr
+            self.tcache_count[nb] = self.tcache_count.get(nb, 0) + 1
+            chunk.in_use = False
+            chunk.where = "tcache"
+        elif nb <= profile.fast_max:
+            head = self.fast.get(nb)
+            if head == chunk.addr:
+                raise DoubleFree(f"chunk 0x{chunk.addr:x} is already in the fastbin")
+            chunk.user[0:8] = p64(head or 0)
+            self.fast[nb] = chunk.addr
+            chunk.in_use = False
+            chunk.where = "fastbin"
+        else:
+            self._consolidate(chunk)
+            chunk.user[0:8] = p64(self.arena)
+            chunk.user[8:16] = p64(self.arena)
+            self.unsorted.append(chunk.addr)
+            chunk.in_use = False
+            chunk.where = "unsorted"
+        self.log.append(f"free({rid}) 0x{chunk.addr:x} -> {chunk.where}")
+
+    def _consolidate(self, chunk: Chunk) -> None:
+        """Merge with the next chunk when it is free. Backwards merge is not modelled."""
+        neighbour = self.chunks.get(chunk.addr + chunk.size)
+        if neighbour is None or neighbour.in_use:
+            return
+        if neighbour.where in ("tcache", "fastbin"):
+            return
+        if neighbour.addr in self.unsorted:
+            self.unsorted.remove(neighbour.addr)
+        for bin_ in self.small.values():
+            if neighbour.addr in bin_:
+                bin_.remove(neighbour.addr)
+        chunk.size += neighbour.size
+        del self.chunks[neighbour.addr]
+        chunk.user.extend(neighbour.user)
+        self.log.append(f"coalesce 0x{chunk.addr:x} + 0x{neighbour.addr:x}")
+
+    def edit(self, rid: int, data: bytes, offset: int = 0) -> None:
+        """Write into a chunk. Works on freed chunks, as a use-after-free does."""
+        chunk = self.by_rid.get(rid)
+        if chunk is None:
+            raise HeapError(f"no allocation with id {rid}")
+        if offset < 0:
+            raise HeapError("a negative offset is not valid")
+        end = offset + len(data)
+        if end > len(chunk.user):
+            chunk.user.extend(b"\x00" * (end - len(chunk.user)))
+        chunk.user[offset:end] = data
+        self.log.append(f"edit({rid}, 0x{offset:x}, {len(data)} bytes)")
+
+    # -- inspection --------------------------------------------------------
+
+    def live(self) -> list[Chunk]:
+        """The chunks the program still holds a pointer to."""
+        return [self.by_rid[rid] for rid in sorted(self.live_rids)]
+
+    def snapshot(self) -> dict:
+        return {
+            "profile": self.profile.version,
+            "top": f"0x{self.top:x}",
+            "tcache": {f"0x{size:x}": (count, f"0x{head:x}" if head else None)
+                        for size, head in sorted(self.tcache.items())
+                        for count in [self.tcache_count.get(size, 0)] if head or count},
+            "fastbins": {f"0x{size:x}": f"0x{head:x}" for size, head in sorted(self.fast.items())
+                          if head},
+            "unsorted": [f"0x{addr:x}" for addr in self.unsorted],
+            "live": [{"id": rid, "addr": f"0x{self.by_rid[rid].addr:x}",
+                      "size": f"0x{self.by_rid[rid].size:x}"} for rid in sorted(self.live_rids)],
+        }
+
+    def signature(self) -> tuple:
+        """A canonical form, for the planner's visited set."""
+        chunks = tuple(sorted(
+            (rid, chunk.addr, chunk.size, chunk.in_use, chunk.where, bytes(chunk.user[:16]))
+            for rid, chunk in self.by_rid.items()))
+        tcache = tuple(sorted((size, head or 0, self.tcache_count.get(size, 0))
+                              for size, head in self.tcache.items()))
+        fast = tuple(sorted((size, head or 0) for size, head in self.fast.items()))
+        small = tuple(sorted((size, tuple(addrs)) for size, addrs in self.small.items()))
+        return (chunks, tcache, fast, tuple(self.unsorted), small, self.top,
+                tuple(sorted(self.live_rids)))
