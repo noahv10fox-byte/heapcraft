@@ -54,9 +54,16 @@ def _tcache(report: dict, profile: Profile, problems: list[str]) -> None:
         return
     if not entry["key_is_zero"] and not profile.key_check:
         problems.append("tcache: the key field is written, but the model says it is not")
-    if entry["with_key"] != min(entry["freed"], profile.tcache_count):
-        problems.append(f"tcache: glibc kept {entry['with_key']} of {entry['freed']} "
-                        f"chunks, the model says {profile.tcache_count}")
+
+
+def _limit(report: dict, profile: Profile, problems: list[str]) -> None:
+    entry = report["limit"]
+    if "error" in entry:
+        problems.append(f"limit: {entry['error']}")
+        return
+    if entry["limit"] != profile.tcache_count:
+        problems.append(f"limit: a tcache bin keeps {entry['limit']} chunks "
+                        f"({entry['message']}), the model says {profile.tcache_count}")
 
 
 def _overflow(report: dict, profile: Profile, problems: list[str]) -> None:
@@ -135,8 +142,8 @@ def _double_free(report: dict, profile: Profile, problems: list[str]) -> None:
                         f"free, the model says {'aborts' if profile.key_check else 'allows'}")
 
 
-CHECKS = (_sizes, _tcache, _overflow, _boundary, _safe_linking, _unsorted, _split,
-          _double_free)
+CHECKS = (_sizes, _tcache, _limit, _overflow, _boundary, _safe_linking, _unsorted,
+          _split, _double_free)
 
 
 def compare_with_model(report: dict, profile: Profile | None = None) -> list[str]:

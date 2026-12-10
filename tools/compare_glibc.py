@@ -32,8 +32,9 @@ from heapcraft.compare import compare_with_model, profile_for
 
 SIZES = (0x18, 0x19, 0x48, 0x58, 0x100, 0x500)
 BOUNDARY = (0x3F0, 0x400, 0x410, 0x420)
-# More than any glibc keeps in one tcache bin, so the limit shows up.
-OVERFLOW_FREES = 66
+# The counts to try when looking for the tcache limit. 7 was the default up to
+# 2.42, later releases keep more.
+LIMIT_COUNTS = (7, 15, 16, 17, 31, 32, 47, 63)
 # A chunk this size is above tcache_max, so it never comes from tcache and it
 # always sits after the chunk the probe allocated before it.
 GUARD = 0x420
@@ -113,20 +114,75 @@ def probe_lifo(lib: Allocator, size: int = 0x48) -> list[int]:
     return order
 
 
-def probe_tcache(lib: Allocator, size: int = 0x70, count: int = OVERFLOW_FREES) -> dict:
-    """How many of `count` frees land in tcache, using the key field.
+def probe_tcache(lib: Allocator, size: int = 0x70, count: int = 17) -> dict:
+    """The bytes a tcache free leaves behind: a mangled link and a key.
 
-    The first chunk freed is the bottom of the tcache chain, so it always holds
-    the key. The free that does not fit in tcache goes to another bin and keeps
-    whatever the chunk already had in that slot.
+    A chunk that went to a bin keeps its old data instead, so this tells a tcache
+    free apart from a bin free without looking at any glibc message.
     """
     pointers = [lib.malloc(size) for _ in range(count)]
     for pointer in pointers:
         lib.free(pointer)
     keys = [lib.read(pointer + 8, 8) for pointer in pointers]
     marker = keys[0]
-    in_tcache = sum(1 for key in keys if key == marker)
-    return {"freed": count, "with_key": in_tcache, "key_is_zero": marker == b"\x00" * 8}
+    return {"freed": count, "keyed": sum(1 for key in keys if key == marker),
+            "key_is_zero": marker == b"\x00" * 8}
+
+
+LIMIT_SCRIPT = """
+import ctypes, sys
+size, count = int(sys.argv[1]), int(sys.argv[2])
+libc = ctypes.CDLL(None)
+libc.malloc.restype = ctypes.c_void_p
+libc.malloc.argtypes = [ctypes.c_size_t]
+libc.free.argtypes = [ctypes.c_void_p]
+pointers = [libc.malloc(size) for _ in range(count + 1)]
+for pointer in pointers[:count]:
+    libc.free(pointer)
+libc.free(pointers[count])
+libc.free(pointers[count])
+"""
+
+
+def probe_tcache_limit(size: int = 0x70) -> dict:
+    """How many chunks one tcache bin holds.
+
+    Free `count` chunks, then free one more and free it again. If tcache took
+    that last chunk, glibc aborts with the tcache double-free message. If the
+    chunk went to a bin instead, the message names a fastbin or a broken bin, or
+    the process survives. The smallest count that leaves tcache is its limit.
+    """
+    for count in LIMIT_COUNTS:
+        result = subprocess.run([sys.executable, "-c", LIMIT_SCRIPT, str(size), str(count)],
+                                capture_output=True, text=True, check=False)
+        error = result.stderr.lower()
+        if "double free detected in tcache" not in error:
+            lines = [line for line in result.stderr.splitlines() if line.strip()]
+            return {"limit": count, "count": count,
+                    "message": lines[-1] if lines else f"exited {result.returncode}"}
+    return {"limit": LIMIT_COUNTS[-1] + 1, "count": LIMIT_COUNTS[-1],
+            "message": "still in tcache at the last count tried"}
+
+
+def probe_overflow(lib: Allocator, count: int, size: int = 0x30) -> dict:
+    """Where the free after a full tcache bin goes.
+
+    A fastbin entry is a single forward link, so the chunk keeps its old
+    backward slot. A chunk in a real bin holds the bin address twice. glibc 2.43
+    removed the fastbins, so this probes whether they still exist.
+    """
+    low, high = heap_range()
+    pointers = [lib.malloc(size) for _ in range(count + 2)]
+    for pointer in pointers[:count]:
+        lib.free(pointer)
+    overflow = pointers[count]
+    # pointers[-1] stays allocated, so the free cannot merge into the top chunk.
+    lib.free(overflow)
+    fd = lib.qword(overflow)
+    bk = lib.qword(overflow, 8)
+    in_heap = low <= fd < high
+    return {"size": f"0x{size:x}", "freed_before": count, "fd": fd, "bk": bk,
+            "bin_links": fd == bk and fd != 0 and not in_heap}
 
 
 def probe_boundary(lib: Allocator) -> dict:
@@ -144,27 +200,6 @@ def probe_boundary(lib: Allocator) -> dict:
     for entry in out.values():
         entry["in_tcache"] = entry.pop("key") == tcache_key
     return {"tcache_key": tcache_key, "sizes": out}
-
-
-def probe_overflow(lib: Allocator, size: int = 0x30) -> dict:
-    """Where the free after a full tcache bin goes.
-
-    A fastbin entry is a single forward link, so the chunk keeps its old
-    backward slot. A chunk in a real bin holds the bin address twice. glibc 2.43
-    removed the fastbins, so this probes whether they still exist.
-    """
-    low, high = heap_range()
-    pointers = [lib.malloc(size) for _ in range(OVERFLOW_FREES + 2)]
-    for pointer in pointers[:OVERFLOW_FREES]:
-        lib.free(pointer)
-    overflow = pointers[OVERFLOW_FREES]
-    # pointers[-1] stays allocated, so the free cannot merge into the top chunk.
-    lib.free(overflow)
-    fd = lib.qword(overflow)
-    bk = lib.qword(overflow, 8)
-    in_heap = low <= fd < high
-    return {"size": f"0x{size:x}", "fd": fd, "bk": bk,
-            "bin_links": fd == bk and fd != 0 and not in_heap}
 
 
 def probe_safe_linking(lib: Allocator) -> dict:
@@ -200,7 +235,7 @@ def probe_split(lib: Allocator, big: int = 0x500, small: int = 0x2F0) -> dict:
     guard chunk follows the big one, so the free cannot merge into the top chunk.
     """
     low, high = heap_range()
-    # Take any chunk a earlier probe left free in this size class, so the split
+    # Take any chunk an earlier probe left free in this size class, so the split
     # below can only come from the chunk this probe frees.
     lib.malloc(big)
     base = lib.malloc(big)
@@ -242,15 +277,17 @@ def probe_double_free() -> dict:
 
 
 PROBES = (
-    ("sizes", lambda lib: probe_sizes(lib)),
-    ("lifo", lambda lib: probe_lifo(lib)),
-    ("tcache", lambda lib: probe_tcache(lib)),
-    ("overflow", lambda lib: probe_overflow(lib)),
-    ("boundary", lambda lib: probe_boundary(lib)),
-    ("safe_linking", lambda lib: probe_safe_linking(lib)),
-    ("unsorted", lambda lib: probe_unsorted(lib)),
-    ("split", lambda lib: probe_split(lib)),
-    ("double_free", lambda lib: probe_double_free()),
+    ("sizes", lambda lib, report: probe_sizes(lib)),
+    ("lifo", lambda lib, report: probe_lifo(lib)),
+    ("tcache", lambda lib, report: probe_tcache(lib)),
+    ("limit", lambda lib, report: probe_tcache_limit()),
+    ("overflow", lambda lib, report: probe_overflow(
+        lib, report.get("limit", {}).get("limit", LIMIT_COUNTS[-1] + 1))),
+    ("boundary", lambda lib, report: probe_boundary(lib)),
+    ("safe_linking", lambda lib, report: probe_safe_linking(lib)),
+    ("unsorted", lambda lib, report: probe_unsorted(lib)),
+    ("split", lambda lib, report: probe_split(lib)),
+    ("double_free", lambda lib, report: probe_double_free()),
 )
 
 
@@ -261,7 +298,7 @@ def collect() -> dict:
     for name, probe in PROBES:
         print(f"probe {name}", file=sys.stderr)
         try:
-            report[name] = probe(lib)
+            report[name] = probe(lib, report)
         except Exception as exc:  # a crashed probe must not hide the others
             report[name] = {"error": f"{type(exc).__name__}: {exc}"}
     return report
@@ -276,10 +313,10 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps(report, indent=2))
     if "--check" not in argv:
         return 0
-    tcache = report.get("tcache", {})
-    if "with_key" in tcache:
-        print(f"tcache keeps {tcache['with_key']} of {tcache['freed']} freed chunks",
-              file=sys.stderr)
+    limit = report.get("limit", {})
+    if "limit" in limit:
+        print(f"a tcache bin keeps {limit['limit']} chunks "
+              f"({limit.get('message', '')})", file=sys.stderr)
     problems = compare_with_model(report, profile_for(report["glibc"]))
     if not problems:
         print(f"model matches glibc {report['glibc']}", file=sys.stderr)
