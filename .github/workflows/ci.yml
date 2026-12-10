@@ -12,12 +12,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, python: "3.9" }
+          - { os: ubuntu-22.04, python: "3.10" }
+          - { os: ubuntu-22.04, python: "3.12" }
+          - { os: ubuntu-24.04, python: "3.10" }
+          - { os: ubuntu-24.04, python: "3.12" }
           - { os: ubuntu-latest, python: "3.10" }
           - { os: ubuntu-latest, python: "3.12" }
-          - { os: windows-latest, python: "3.9" }
+          - { os: windows-latest, python: "3.10" }
           - { os: windows-latest, python: "3.12" }
-          - { os: macos-latest, python: "3.9" }
+          - { os: macos-latest, python: "3.10" }
           - { os: macos-latest, python: "3.12" }
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +44,8 @@ jobs:
         os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
-      # Run this first: the report is short and it belongs at the top of the log.
+      - name: Detect glibc version
+        run: python3 -B -c "import ctypes; libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6'); libc.gnu_get_libc_version.restype = ctypes.c_char_p; print(libc.gnu_get_libc_version().decode())"
       - name: Compare the model with glibc
         run: python3 -B tools/compare_glibc.py --check
       - uses: actions/setup-python@v5
@@ -52,3 +56,6 @@ jobs:
         run: python -m pip install -q -e ".[dev]"
       - name: Test
         run: python -m pytest -q --tb=line tests/test_against_real_glibc.py
+      - name: Report glibc version
+        if: always()
+        run: python3 -B -c "import ctypes, sys; libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6'); libc.gnu_get_libc_version.restype = ctypes.c_char_p; v = libc.gnu_get_libc_version().decode(); sys.stderr.write('glibc version: ' + v + '\\n')"
