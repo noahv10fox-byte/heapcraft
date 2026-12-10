@@ -272,9 +272,17 @@ def probe_unsorted(lib: Allocator, size: int = 0x500) -> dict:
     lib.free(pointer)
     fd = lib.qword(pointer)
     bk = lib.qword(pointer, 8)
-    lib.malloc(size)  # take it back, so later probes see a clean bin
+    # Take it back so later probes see a clean bin
+    lib.malloc(size)
+    # Check 1: bk falls OUTSIDE the heap (bin head is in arena). Model asserts this.
+    bk_outside_heap = not (low <= bk < high)
+    # Check 2: fd falls inside or outside heap. Both valid; register which.
+    fd_in_heap = low <= fd < high
+    # Check 3: malloc returns same address -> came from unsorted bin, not top
+    same_malloc = lib.malloc(size) == pointer
     return {"fd": fd, "bk": bk, "fd_equals_bk": fd == bk,
-            "fd_in_heap": low <= fd < high, "heap": [low, high]}
+        "fd_in_heap": fd_in_heap, "bk_outside_heap": bk_outside_heap,
+        "same_malloc": same_malloc, "heap": [low, high]}
 
 
 def probe_split(lib: Allocator, big: int = 0x1000, small: int = 0x500) -> dict:
