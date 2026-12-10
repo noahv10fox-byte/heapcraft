@@ -30,8 +30,21 @@ jobs:
       - name: Lint
         run: python -m ruff check .
       - name: Test
-        run: python -m pytest -q --tb=line
-
+        run: python -m pytest -q --tb=line --cov=tools --cov=allocator --cov=compare --cov=planner --cov=cli --cov-report=term-missing
+      - name: Report coverage
+        run: python -m pytest --cov-report=term-missing --cov-report=json -q --tb=line
+      - name: Enforce coverage threshold >= 75%
+        run: python -m json.tool coverage.json | python -c "
+import json, sys
+data = json.load(sys.stdin)
+total = data.get('total', {})
+percent = total.get('percent', 0)
+if percent < 75:
+    print(f'Coverage {percent}% < 75%, failing build')
+    sys.exit(1)
+else:
+    print(f'Coverage {percent}% >= 75%, passing')
+"
   glibc:
     name: real glibc on Linux
     if: runner.os == 'Linux'
