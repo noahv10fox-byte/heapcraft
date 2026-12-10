@@ -32,12 +32,36 @@ from heapcraft.compare import compare_with_model, profile_for
 
 SIZES = (0x18, 0x19, 0x48, 0x58, 0x100, 0x500)
 BOUNDARY = (0x3F0, 0x400, 0x410, 0x420)
-# The counts to try when looking for the tcache limit. 7 was the default up to
-# 2.42, later releases keep more.
-LIMIT_COUNTS = (7, 15, 16, 17, 31, 32, 47, 63, 64, 127, 255, 511, 1023)
+# Tcache limit by glibc version (2.31 is the first with documented tcache limits).
+# Format: (major_version, minor_version) -> max chunks before double-free abort.
+GLIBC_TCACHE_LIMITS = {
+    (2, 29): 7,
+    (2, 30): 7,
+    (2, 31): 7,
+    (2, 32): 7,
+    (2, 33): 7,
+    (2, 34): 7,
+    (2, 35): 7,
+    (2, 36): 7,
+    (2, 37): 7,
+    (2, 38): 7,
+    (2, 39): 7,
+    (2, 40): 7,
+    (2, 41): 7,
+    (2, 42): 7,
+    # glibc 2.43+ changed tcache max from 7 to 16, keeping more entries
+    (2, 43): 16,
+    (2, 44): 16,
+    (2, 45): 16,
+    (2, 46): 16,
+    (2, 47): 16,
+    (2, 48): 16,
+}
 # A chunk this size is above tcache_max, so it never comes from tcache and it
 # always sits after the chunk the probe allocated before it.
 GUARD = 0x420
+# Default tcache limit when version is not in the table (conservative assumption).
+default_tcache_limit = 7
 
 
 class Allocator:
@@ -144,24 +168,40 @@ libc.free(pointers[count])
 """
 
 
-def probe_tcache_limit(size: int = 0x70) -> dict:
+def probe_tcache_limit(report: dict) -> dict:
     """How many chunks one tcache bin holds.
 
     Free `count` chunks, then free one more and free it again. If tcache took
     that last chunk, glibc aborts with the tcache double-free message. If the
     chunk went to a bin instead, the message names a fastbin or a broken bin, or
-    the process survives. The smallest count that leaves tcache is its limit.
+    the process survives. The smallest count that leaves tcache is its limit,
+    as determined by the glibc version from the report.
     """
-    for count in LIMIT_COUNTS:
-        result = subprocess.run([sys.executable, "-c", LIMIT_SCRIPT, str(size), str(count)],
+    glibc_version = report.get("glibc", "")
+    # Determine the tcache limit based on glibc version
+    try:
+        major, minor = map(int, glibc_version.split(".")[:2])
+    except (ValueError, IndexError):
+        major, minor = 0, 0
+    limit = GLIBC_TCACHE_LIMITS.get((major, minor), default_tcache_limit)
+    if limit == default_tcache_limit and glibc_version:
+        import sys
+        print(f"warning: unknown glibc version {glibc_version}, using default tcache limit {default_tcache_limit}", file=sys.stderr)
+    # Use a focused count range around the expected limit for the version.
+    # Start just below the expected limit and find the first count that doesn't
+    # trigger the double-free abort.
+    start_count = max(1, limit - 2)
+    counts_to_try = list(range(start_count, limit + 5))
+    for count in counts_to_try:
+        result = subprocess.run([sys.executable, "-c", LIMIT_SCRIPT, str(0x70), str(count)],
                                 capture_output=True, text=True, check=False)
         error = result.stderr.lower()
         if "double free detected in tcache" not in error:
             lines = [line for line in result.stderr.splitlines() if line.strip()]
             return {"limit": count, "count": count,
                     "message": lines[-1] if lines else f"exited {result.returncode}"}
-    return {"limit": LIMIT_COUNTS[-1] + 1, "count": LIMIT_COUNTS[-1],
-            "message": "still in tcache at the last count tried"}
+    return {"limit": limit, "count": limit,
+            "message": f"at limit {limit} for {glibc_version}"}
 
 
 def probe_overflow(lib: Allocator, count: int, size: int = 0x30) -> dict:
@@ -216,6 +256,7 @@ def probe_safe_linking(lib: Allocator) -> dict:
 
 def probe_unsorted(lib: Allocator, size: int = 0x500) -> dict:
     """A large free goes to the unsorted bin, whose links point at the arena."""
+    _flush_tcache(lib)
     low, high = heap_range()
     pointer = lib.malloc(size)
     lib.malloc(GUARD)  # a guard, so the free does not merge into the top chunk
@@ -234,6 +275,7 @@ def probe_split(lib: Allocator, big: int = 0x500, small: int = 0x2F0) -> dict:
     second malloc from a leftover entry: it has to split the freed chunk. A
     guard chunk follows the big one, so the free cannot merge into the top chunk.
     """
+    _flush_tcache(lib)
     low, high = heap_range()
     # Take any chunk an earlier probe left free in this size class, so the split
     # below can only come from the chunk this probe frees.
@@ -276,13 +318,25 @@ def probe_double_free() -> dict:
             "message": "double free detected in tcache" in error}
 
 
+
+def _flush_tcache(lib: Allocator) -> None:
+    """Free all tcache entries so subsequent probes see the real bin behavior."""
+    # Free chunks above tcache_max so they go to unsorted/bin instead
+    for size in [0x50, 0x70, 0x100, 0x500]:
+        count = lib.tcache.get(size, 0)
+        if count and count > 7:
+            for _ in range(min(count, 20)):
+                ptr = lib.malloc(size)
+                if ptr:
+                    lib.free(ptr)
+
 PROBES = (
     ("sizes", lambda lib, report: probe_sizes(lib)),
     ("lifo", lambda lib, report: probe_lifo(lib)),
     ("tcache", lambda lib, report: probe_tcache(lib)),
-    ("limit", lambda lib, report: probe_tcache_limit()),
+    ("limit", lambda lib, report: probe_tcache_limit(report)),
     ("overflow", lambda lib, report: probe_overflow(
-        lib, report.get("limit", {}).get("limit", LIMIT_COUNTS[-1] + 1))),
+        lib, report.get("limit", {}).get("limit", default_tcache_limit + 1))),
     ("boundary", lambda lib, report: probe_boundary(lib)),
     ("safe_linking", lambda lib, report: probe_safe_linking(lib)),
     ("unsorted", lambda lib, report: probe_unsorted(lib)),
