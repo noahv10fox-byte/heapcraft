@@ -30,16 +30,15 @@ jobs:
         run: python -m pytest -q --tb=line
   glibc:
     name: real glibc on Linux
-    if: runner.os == 'Linux'
-    runs-on: Linux
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, 'debian-bookworm']
+        os: [ubuntu-22.04, ubuntu-24.04]
     steps:
       - uses: actions/checkout@v4
       - name: Detect glibc version
-        run: python3 -B -c "import ctypes; libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6'); libc.gnu_get_libc_version.restype = ctypes.c_char_p; print(libc.gnu_get_libc_version().decode())"
+        run: python3 -B -c "import ctypes, ctypes.util; libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6'); libc.gnu_get_libc_version.restype = ctypes.c_char_p; print(libc.gnu_get_libc_version().decode())"
       - name: Compare the model with glibc
         run: python3 -B tools/compare_glibc.py --check
       - uses: actions/setup-python@v5
