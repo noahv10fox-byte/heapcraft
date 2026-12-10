@@ -53,14 +53,15 @@ Follow the law where you live. The authors accept no liability for misuse.
 | Rule | Detail |
 | --- | --- |
 | 📐 **Chunk size** | `request2size(req) = (req + 8 + 15) & ~15`, minimum `0x20` |
-| 🗂️ **tcache** | 7 entries per size, LIFO, sizes up to `0x410` |
-| ⚡ **fastbins** | LIFO, sizes up to `0x80`, used after tcache is full |
+| 🗂️ **tcache** | 7 entries per size, LIFO, sizes up to `0x410`; 16 entries from 2.43 |
+| ⚡ **fastbins** | LIFO, sizes up to `0x80`, used after tcache is full; removed in 2.43 |
 | 🔁 **unsorted bin** | FIFO, links point at the arena, split when a smaller request fits |
 | 🔑 **Key check** | 2.29 and later abort on a tcache double free with the key intact |
 | 🔗 **Safe-linking** | 2.32 and later store `fd ^ (chunk >> 12)` |
 
-Modelled profiles: **2.27**, **2.31**, **2.35**. `heapcraft profiles` prints
-them.
+Modelled profiles: **2.27**, **2.31**, **2.35**, **2.43**. `heapcraft profiles`
+prints them. The CI runs `tools/compare_glibc.py --check` on Ubuntu 22.04, 24.04
+and 26.04, so every profile is compared with a real glibc.
 
 ### What it does not reproduce
 

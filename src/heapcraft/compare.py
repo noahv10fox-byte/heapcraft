@@ -19,6 +19,8 @@ def profile_for(version: str) -> Profile:
         parts = [int(part) for part in version.split(".")[:2]]
     except ValueError:
         raise ValueError(f"cannot read a glibc version from {version!r}") from None
+    if parts >= [2, 43]:
+        return PROFILES["2.43"]
     if parts >= [2, 32]:
         return PROFILES["2.35"]
     if parts >= [2, 29]:
@@ -52,9 +54,20 @@ def _tcache(report: dict, profile: Profile, problems: list[str]) -> None:
         return
     if not entry["key_is_zero"] and not profile.key_check:
         problems.append("tcache: the key field is written, but the model says it is not")
-    if entry["with_key"] != profile.tcache_count:
-        problems.append(f"tcache: glibc kept {entry['with_key']} chunks, "
-                        f"the model says {profile.tcache_count}")
+    if entry["with_key"] != min(entry["freed"], profile.tcache_count):
+        problems.append(f"tcache: glibc kept {entry['with_key']} of {entry['freed']} "
+                        f"chunks, the model says {profile.tcache_count}")
+
+
+def _overflow(report: dict, profile: Profile, problems: list[str]) -> None:
+    entry = report["overflow"]
+    if "error" in entry:
+        problems.append(f"overflow: {entry['error']}")
+        return
+    where = "a bin" if entry["bin_links"] else "a fastbin"
+    if entry["bin_links"] == profile.fastbins:
+        problems.append(f"overflow: the free past tcache reaches {where}, the model "
+                        f"says fastbins are {'on' if profile.fastbins else 'off'}")
 
 
 def _boundary(report: dict, profile: Profile, problems: list[str]) -> None:
@@ -122,7 +135,8 @@ def _double_free(report: dict, profile: Profile, problems: list[str]) -> None:
                         f"free, the model says {'aborts' if profile.key_check else 'allows'}")
 
 
-CHECKS = (_sizes, _tcache, _boundary, _safe_linking, _unsorted, _split, _double_free)
+CHECKS = (_sizes, _tcache, _overflow, _boundary, _safe_linking, _unsorted, _split,
+          _double_free)
 
 
 def compare_with_model(report: dict, profile: Profile | None = None) -> list[str]:

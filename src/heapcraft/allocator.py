@@ -8,7 +8,9 @@ exploitation techniques depend on:
 * fastbins hold chunks up to 0x80 bytes, last in first out;
 * the unsorted bin is first in first out and its chunk links point at the arena;
 * the tcache double-free check from 2.29 (the "key" field);
-* safe-linking from 2.32 (fd is stored as `ptr ^ (chunk >> 12)`).
+* safe-linking from 2.32 (fd is stored as `ptr ^ (chunk >> 12)`);
+* 2.43, which drops the fastbins and keeps 16 chunks per tcache bin, so a small
+  chunk that does not fit in tcache takes the unsorted bin path.
 
 It does not reproduce arena locks, mmap chunks, per-thread arenas, the large
 bin index tree, or consolidation beyond the next chunk. Bin links live in the
@@ -70,12 +72,14 @@ class Profile:
     tcache_count: int = 7
     tcache_max: int = 0x410
     fast_max: int = 0x80
+    fastbins: bool = True        # removed in 2.43
     key_check: bool = False      # 2.29 and later
     safe_linking: bool = False   # 2.32 and later
 
     def describe(self) -> str:
+        fast = (f"up to 0x{self.fast_max:x}" if self.fastbins else "removed")
         return (f"glibc {self.version}: tcache {self.tcache_count} entries up to "
-                f"0x{self.tcache_max:x}, fastbins up to 0x{self.fast_max:x}, "
+                f"0x{self.tcache_max:x}, fastbins {fast}, "
                 f"key check {'on' if self.key_check else 'off'}, "
                 f"safe-linking {'on' if self.safe_linking else 'off'}")
 
@@ -84,6 +88,9 @@ PROFILES = {
     "2.27": Profile("2.27"),
     "2.31": Profile("2.31", key_check=True),
     "2.35": Profile("2.35", key_check=True, safe_linking=True),
+    # 2.43 drops the fastbins and keeps 16 chunks per tcache bin.
+    "2.43": Profile("2.43", tcache_count=16, fast_max=0, fastbins=False,
+                    key_check=True, safe_linking=True),
 }
 
 
@@ -252,7 +259,7 @@ class Heap:
             self.tcache_count[nb] = self.tcache_count.get(nb, 0) + 1
             chunk.in_use = False
             chunk.where = "tcache"
-        elif nb <= profile.fast_max:
+        elif profile.fastbins and nb <= profile.fast_max:
             head = self.fast.get(nb)
             if head == chunk.addr:
                 raise DoubleFree(f"chunk 0x{chunk.addr:x} is already in the fastbin")

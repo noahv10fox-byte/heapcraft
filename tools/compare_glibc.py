@@ -6,9 +6,10 @@ Run it on Linux:
     python tools/compare_glibc.py --check     # also compare with the model
 
 It prints JSON with the facts the model in `heapcraft.allocator` claims to
-reproduce: chunk sizes, tcache order and limit, the tcache key, safe-linking,
-the unsorted bin and splitting. `--check` adds the list of differences and exits
-1 when the model and glibc disagree, so CI fails on a real mismatch.
+reproduce: chunk sizes, tcache order, limit and overflow, the tcache key,
+safe-linking, the unsorted bin and splitting. `--check` adds the list of
+differences and exits 1 when the model and glibc disagree, so CI fails on a real
+mismatch.
 
 Every probe frees its chunks and reads them immediately. The process allocates
 almost nothing between those calls, so Python's own heap use does not disturb the
@@ -31,6 +32,8 @@ from heapcraft.compare import compare_with_model, profile_for
 
 SIZES = (0x18, 0x19, 0x48, 0x58, 0x100, 0x500)
 BOUNDARY = (0x3F0, 0x400, 0x410, 0x420)
+# More than any glibc keeps in one tcache bin, so the limit shows up.
+OVERFLOW_FREES = 17
 
 
 class Allocator:
@@ -107,12 +110,12 @@ def probe_lifo(lib: Allocator, size: int = 0x48) -> list[int]:
     return order
 
 
-def probe_tcache(lib: Allocator, size: int = 0x70, count: int = 8) -> dict:
+def probe_tcache(lib: Allocator, size: int = 0x70, count: int = OVERFLOW_FREES) -> dict:
     """How many of `count` frees land in tcache, using the key field.
 
     The first chunk freed is the bottom of the tcache chain, so it always holds
-    the key. The chunks after the seventh free go to a fastbin and keep the
-    bytes they had.
+    the key. The free that does not fit in tcache goes to another bin and keeps
+    whatever the chunk already had in that slot.
     """
     pointers = [lib.malloc(size) for _ in range(count)]
     for pointer in pointers:
@@ -140,6 +143,27 @@ def probe_boundary(lib: Allocator) -> dict:
     return {"tcache_key": tcache_key, "sizes": out}
 
 
+def probe_overflow(lib: Allocator, size: int = 0x30) -> dict:
+    """Where the free after a full tcache bin goes.
+
+    A fastbin entry is a single forward link, so the chunk keeps its old
+    backward slot. A chunk in a real bin holds the bin address twice. glibc 2.43
+    removed the fastbins, so this probes whether they still exist.
+    """
+    low, high = heap_range()
+    pointers = [lib.malloc(size) for _ in range(OVERFLOW_FREES + 2)]
+    for pointer in pointers[:OVERFLOW_FREES]:
+        lib.free(pointer)
+    overflow = pointers[OVERFLOW_FREES]
+    # pointers[-1] stays allocated, so the free cannot merge into the top chunk.
+    lib.free(overflow)
+    fd = lib.qword(overflow)
+    bk = lib.qword(overflow, 8)
+    in_heap = low <= fd < high
+    return {"size": f"0x{size:x}", "fd": fd, "bk": bk,
+            "bin_links": fd == bk and fd != 0 and not in_heap}
+
+
 def probe_safe_linking(lib: Allocator) -> dict:
     """Free a then b, then read the link b stores. Do not free them again."""
     first = lib.malloc(0x48)
@@ -156,6 +180,7 @@ def probe_unsorted(lib: Allocator, size: int = 0x500) -> dict:
     """A large free goes to the unsorted bin, whose links point at the arena."""
     low, high = heap_range()
     pointer = lib.malloc(size)
+    lib.malloc(0x30)  # a guard, so the free does not merge into the top chunk
     lib.free(pointer)
     fd = lib.qword(pointer)
     bk = lib.qword(pointer, 8)
@@ -168,10 +193,12 @@ def probe_split(lib: Allocator, big: int = 0x500, small: int = 0x2F0) -> dict:
     """Free a big chunk, then allocate a smaller one from it.
 
     The small size is not used by any other probe, so tcache cannot answer the
-    second malloc from a leftover entry: it has to split the freed chunk.
+    second malloc from a leftover entry: it has to split the freed chunk. A
+    guard chunk follows the big one, so the free cannot merge into the top chunk.
     """
     low, high = heap_range()
     base = lib.malloc(big)
+    lib.malloc(0x30)  # guard
     lib.free(base)
     taken = lib.malloc(small)
     same = taken == base
@@ -212,6 +239,7 @@ PROBES = (
     ("sizes", lambda lib: probe_sizes(lib)),
     ("lifo", lambda lib: probe_lifo(lib)),
     ("tcache", lambda lib: probe_tcache(lib)),
+    ("overflow", lambda lib: probe_overflow(lib)),
     ("boundary", lambda lib: probe_boundary(lib)),
     ("safe_linking", lambda lib: probe_safe_linking(lib)),
     ("unsorted", lambda lib: probe_unsorted(lib)),

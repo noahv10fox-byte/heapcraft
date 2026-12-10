@@ -61,6 +61,18 @@ def test_fastbin_is_lifo():
     assert heap.fast[size] == first
 
 
+def test_243_keeps_more_in_tcache_and_has_no_fastbins():
+    heap = Heap(PROFILES["2.43"])
+    rids = [heap.malloc(0x70) for _ in range(17)]
+    for rid in rids:
+        heap.free(rid)
+    size = chunk_size(0x70)
+    assert heap.tcache_count[size] == 16
+    assert not heap.fast
+    # the seventeenth free goes past tcache, and there is no fastbin for it
+    assert heap.by_rid[rids[-1]].where == "unsorted"
+
+
 def test_safe_linking_hides_the_next_pointer():
     heap = Heap(PROFILES["2.35"])
     a, b = heap.malloc(0x48), heap.malloc(0x48)
