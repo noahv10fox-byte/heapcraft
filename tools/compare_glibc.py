@@ -159,22 +159,23 @@ libc = ctypes.CDLL(None)
 libc.malloc.restype = ctypes.c_void_p
 libc.malloc.argtypes = [ctypes.c_size_t]
 libc.free.argtypes = [ctypes.c_void_p]
-pointers = [libc.malloc(size) for _ in range(count + 1)]
-for pointer in pointers[:count]:
+pointers = [libc.malloc(size) for _ in range(count)]
+for pointer in pointers:
     libc.free(pointer)
-libc.free(pointers[count])
-libc.free(pointers[count])
+# Free the last freed chunk twice
+libc.free(pointers[-1])
+libc.free(pointers[-1])
 """
 
 
 def probe_tcache_limit(report: dict) -> dict:
     """How many chunks one tcache bin holds.
 
-    Free `count` chunks, then free one more and free it again. If tcache took
+    Free `count` chunks, then free the last freed chunk twice. If tcache took
     that last chunk, glibc aborts with the tcache double-free message. If the
-    chunk went to a bin instead, the message names a fastbin or a broken bin, or
-    the process survives. The smallest count that leaves tcache is its limit,
-    as determined by the glibc version from the report.
+    chunk went to a bin instead (tcache full), the message is "double free or
+    corruption (fasttop)". The smallest count that causes the bin message is the
+    tcache limit, as determined by the glibc version from the report.
     """
     glibc_version = report.get("glibc", "")
     # Determine the tcache limit based on glibc version
@@ -186,21 +187,24 @@ def probe_tcache_limit(report: dict) -> dict:
     if limit == default_tcache_limit and glibc_version:
         import sys
         print(f"warning: unknown glibc version {glibc_version}, using default tcache limit {default_tcache_limit}", file=sys.stderr)
-    # Find the tcache limit by testing counts: the first count that triggers
-    # a double-free error is the tcache limit. Test from 1 upward and return
-    # the last count that does NOT trigger the error, plus 1 (the count that
-    # does trigger it is the limit).
-    for count in range(1, limit + 6):
+    # Find the tcache limit by testing counts from 1 upward.
+    # N=1..7 -> "double free detected in tcache"
+    # N=8+   -> "double free or corruption (fasttop)"
+    # Limit is N-1.
+    for count in range(1, 15):
         result = subprocess.run([sys.executable, "-c", LIMIT_SCRIPT, str(0x70), str(count)],
                                 capture_output=True, text=True, check=False)
         error = result.stderr.lower()
-        if "double free detected in tcache" in error:
-            # This count triggers double-free, so the limit is count - 1
+        if "double free or corruption" in error and "fasttop" in error:
+            # First count that gives corruption, limit is count - 1
             found_limit = count - 1
-            return {"limit": found_limit if found_limit >= 1 else 1,
+            return {"limit": found_limit,
                     "count": count,
                     "message": f"tcache limit {found_limit} for {glibc_version}"}
-    # If no double-free was triggered even at limit + 5, return the expected limit
+        if "double free detected in tcache" in error:
+            # Still in tcache regime, keep testing
+            continue
+    # If no corruption message found in tested range, return expected limit
     return {"limit": limit, "count": limit + 1,
             "message": f"at limit {limit} for {glibc_version}"}
 
