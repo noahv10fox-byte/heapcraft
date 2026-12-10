@@ -185,7 +185,6 @@ def probe_tcache_limit(report: dict) -> dict:
         major, minor = 0, 0
     limit = GLIBC_TCACHE_LIMITS.get((major, minor), default_tcache_limit)
     if limit == default_tcache_limit and glibc_version:
-        import sys
         print(f"warning: unknown glibc version {glibc_version}, using default tcache limit {default_tcache_limit}", file=sys.stderr)
     # Find the tcache limit by testing counts from 1 upward.
     # N=1..7 -> "double free detected in tcache"
