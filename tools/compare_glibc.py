@@ -355,6 +355,23 @@ PROBES = (
 )
 
 
+ISOLATED = ("unsorted", "split")
+
+
+def run_isolated(name: str) -> dict:
+    """Run one probe in a fresh process, so its heap starts clean.
+
+    The probes that read bin links need an empty bin, and an earlier probe in
+    the same process may have left chunks there. A new process has no history.
+    """
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), "--probe", name],
+        capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return {"error": f"probe crashed: {result.stderr.strip()[-200:]}"}
+    return json.loads(result.stdout)
+
+
 def collect() -> dict:
     """Run every probe. A broken probe is reported, not fatal."""
     lib = Allocator()
@@ -362,7 +379,7 @@ def collect() -> dict:
     for name, probe in PROBES:
         print(f"probe {name}", file=sys.stderr)
         try:
-            report[name] = probe(lib, report)
+            report[name] = run_isolated(name) if name in ISOLATED else probe(lib, report)
         except Exception as exc:  # a crashed probe must not hide the others
             report[name] = {"error": f"{type(exc).__name__}: {exc}"}
     return report
@@ -373,6 +390,11 @@ def main(argv: list[str] | None = None) -> int:
     if not sys.platform.startswith("linux"):
         print("this comparison needs Linux and glibc", file=sys.stderr)
         return 2
+    if "--probe" in argv:
+        name = argv[argv.index("--probe") + 1]
+        probe = dict(PROBES)[name]
+        print(json.dumps(probe(Allocator(), {"glibc": version()})))
+        return 0
     report = collect()
     # If any probe returned an error, fail the build immediately.
     for name, entry in report.items():
