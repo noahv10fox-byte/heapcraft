@@ -33,7 +33,10 @@ from heapcraft.compare import compare_with_model, profile_for
 SIZES = (0x18, 0x19, 0x48, 0x58, 0x100, 0x500)
 BOUNDARY = (0x3F0, 0x400, 0x410, 0x420)
 # More than any glibc keeps in one tcache bin, so the limit shows up.
-OVERFLOW_FREES = 17
+OVERFLOW_FREES = 66
+# A chunk this size is above tcache_max, so it never comes from tcache and it
+# always sits after the chunk the probe allocated before it.
+GUARD = 0x420
 
 
 class Allocator:
@@ -180,7 +183,7 @@ def probe_unsorted(lib: Allocator, size: int = 0x500) -> dict:
     """A large free goes to the unsorted bin, whose links point at the arena."""
     low, high = heap_range()
     pointer = lib.malloc(size)
-    lib.malloc(0x30)  # a guard, so the free does not merge into the top chunk
+    lib.malloc(GUARD)  # a guard, so the free does not merge into the top chunk
     lib.free(pointer)
     fd = lib.qword(pointer)
     bk = lib.qword(pointer, 8)
@@ -201,7 +204,7 @@ def probe_split(lib: Allocator, big: int = 0x500, small: int = 0x2F0) -> dict:
     # below can only come from the chunk this probe frees.
     lib.malloc(big)
     base = lib.malloc(big)
-    lib.malloc(0x30)  # guard
+    lib.malloc(GUARD)  # guard, above tcache_max so it cannot come from tcache
     lib.free(base)
     taken = lib.malloc(small)
     same = taken == base
@@ -273,6 +276,10 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps(report, indent=2))
     if "--check" not in argv:
         return 0
+    tcache = report.get("tcache", {})
+    if "with_key" in tcache:
+        print(f"tcache keeps {tcache['with_key']} of {tcache['freed']} freed chunks",
+              file=sys.stderr)
     problems = compare_with_model(report, profile_for(report["glibc"]))
     if not problems:
         print(f"model matches glibc {report['glibc']}", file=sys.stderr)
