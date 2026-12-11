@@ -1,11 +1,11 @@
 # heapcraft
 
 [![CI](https://github.com/noahv10fox-byte/heapcraft/actions/workflows/ci.yml/badge.svg)](https://github.com/noahv10fox-byte/heapcraft/actions/workflows/ci.yml)
-[![Coverage: 29%](https://img.shields.io/badge/coverage-29%25-orange.svg?style=flat-square)](https://github.com/noahv10fox-byte/heapcraft/actions/workflows/ci.yml?query=Test)
+[![Coverage: 87%](https://img.shields.io/badge/coverage-87%25-brightgreen.svg?style=flat-square)](https://github.com/noahv10fox-byte/heapcraft/actions/workflows/ci.yml?query=Test)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 
-_Threshold: `--cov-fail-under=29` (coverage minus 2)_
+_Threshold: `--cov-fail-under=85` (coverage minus 2)_
 
 > **Model the glibc heap, then plan the shortest sequence of calls that reaches**
 > **a known primitive.**
