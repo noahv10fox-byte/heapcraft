@@ -43,3 +43,22 @@ All notable changes to this project will be documented in this file.
 - `same_malloc` check dropped from `_unsorted`
 - Overflow probe: qword pattern deterministically classifies fastbin vs bin
 - Ubuntu-latest replaced with ubuntu-22.04 in CI matrix
+
+
+## [v0.3.0] - 2026-12-11
+
+### Added
+- CI matrix extended: Python 3.10, 3.11, 3.12, 3.13 on ubuntu-24.04; 3.12 on Windows and macOS
+- dependabot.yml for pip and github-actions (weekly updates)
+- CodeQL analysis workflow (python)
+- `py.typed` marker for PEP 561 typed distributions
+- `--json` output for `plan`: includes `profiles`, `requirements`, `warnings` sections
+- Real example section in README with actual command output
+
+### Changed
+- `__version__` corrected to 0.2.0 (was 0.1.0 in __init__.py, now matches pyproject.toml)
+- CI matrix uses ubuntu-24.04 for Linux runners (was ubuntu-22.04)
+- AGENTS.md rewritten to a short practical version
+
+### Fixed
+- Version coherence: pyproject.toml == __init__.py
