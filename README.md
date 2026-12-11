@@ -1,11 +1,14 @@
 # heapcraft
 
 [![CI](https://github.com/noahv10fox-byte/heapcraft/actions/workflows/ci.yml/badge.svg)](https://github.com/noahv10fox-byte/heapcraft/actions/workflows/ci.yml)
+[![Coverage: 29%](https://img.shields.io/badge/coverage-29%25-orange.svg?style=flat-square)](https://github.com/noahv10fox-byte/heapcraft/actions/workflows/ci.yml?query=Test)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 
-> **Model the glibc heap, then plan the shortest sequence of calls that reaches
-> a known primitive.**
+_Threshold: `--cov-fail-under=29` (coverage minus 2)_
+
+> **Model the glibc heap, then plan the shortest sequence of calls that reaches**
+> **a known primitive.**
 
 `heapcraft` is a small, readable model of glibc `malloc`: tcache, fastbins, the
 unsorted bin, the tcache key check and safe-linking. On top of it sits a planner
@@ -27,6 +30,7 @@ $ heapcraft plan --target poison --glibc 2.35 --size 0x48
 
 ---
 
+
 ## ⚠️ Scope note: read this first
 
 This tool is a **model and a planner**.
@@ -47,6 +51,7 @@ inside a signed engagement scope.
 Follow the law where you live. The authors accept no liability for misuse.
 
 ---
+
 
 ## 🧩 What the model reproduces
 
@@ -71,6 +76,7 @@ be wrong about a real build. That is why it is a planner and not a proof.
 
 ---
 
+
 ## 🚀 Quick start
 
 ```sh
@@ -83,14 +89,14 @@ heapcraft plan --target overlap --glibc 2.31 --explain
  2. free(a)  (0x555555001000) -> tcache
  3. edit(a, 0, "")  clear the tcache key at 0x555555001000
  4. b = malloc(0x48)        -> 0x555555001000
- 5. free(a)  (0x555555001000) -> tcache
- 6. c = malloc(0x48)        -> 0x555555001000
+ 5. c = malloc(0x48)        -> 0x555555001000
 ```
 
 `b` and `c` now point at the same memory. The plan also works when step 5 frees
 the stale handle: that is exactly what a use-after-free does.
 
 ---
+
 
 ## 🛠️ Options
 
@@ -111,6 +117,7 @@ Exit codes: `0` plan found, `1` no plan, `2` bad input.
 
 ---
 
+
 ## 🧠 How the planner works
 
 1. **State.** A heap is a set of chunks, bins, a top pointer and the ids the
@@ -124,6 +131,7 @@ Exit codes: `0` plan found, `1` no plan, `2` bad input.
    address, the bin the chunk went to, and the exact value written.
 
 ---
+
 
 ## 📏 Limits
 
@@ -148,15 +156,15 @@ It is not part of the test suite, because it needs the target libc.
 
 ---
 
+
 ## 🧑‍💻 Development
 
 ```sh
-python -m pip install -e ".[dev]"
+python -m pip install -e .[dev]
 python -m pytest -q
 ```
 
-```
-src/heapcraft/allocator.py   the glibc model
+```src/heapcraft/allocator.py   the glibc model
 src/heapcraft/planner.py     search and plan reporting
 src/heapcraft/cli.py         command line
 tests/                       allocator and planner tests, plus the glibc comparison
