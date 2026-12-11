@@ -9,6 +9,7 @@ shortest plan for that goal, in this model.
 from __future__ import annotations
 
 import copy
+import sys
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -137,6 +138,24 @@ def plan(profile: Profile | str = PROFILES["2.31"], goal: str = "overlap",
             raise ValueError(f"unknown glibc profile {profile!r}; "
                              f"choose from {', '.join(sorted(PROFILES))}")
         profile = PROFILES[profile]
+    if profile.glibc_min or profile.glibc_max:
+        # Compare glibc versions as "2.27" style strings
+        ver = profile.version
+        mn = profile.glibc_min or "0"
+        mx = profile.glibc_max or "99"
+        # Simple comparison: split on dot and compare major.minor
+        try:
+            v_parts = ver.split(".")
+            m_parts = mn.split(".")
+            x_parts = mx.split(".")
+            v_key = int(v_parts[0]) * 1000 + int(v_parts[1]) if len(v_parts) > 1 else int(v_parts[0]) * 1000
+            m_key = int(m_parts[0]) * 1000 + int(m_parts[1]) if len(m_parts) > 1 else int(m_parts[0]) * 1000
+            x_key = int(x_parts[0]) * 1000 + int(x_parts[1]) if len(x_parts) > 1 else int(x_parts[0]) * 1000
+            if not (m_key <= v_key <= x_key):
+                print(f"warning: {goal} primitive only verified for glibc {profile.glibc_min or '?'}-{profile.glibc_max or '?'}, "
+                      f"modeling {ver} may give incomplete results", file=sys.stderr)
+        except (ValueError, IndexError):
+            pass
     if goal not in GOALS:
         raise ValueError(f"unknown goal {goal!r}; choose from {', '.join(GOALS)}")
     if size < 1:

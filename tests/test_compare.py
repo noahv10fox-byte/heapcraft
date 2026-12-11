@@ -3,10 +3,9 @@
 These tests do not need a real glibc; they use mock reports
 to exercise every branch in compare.py.
 """
-import json
 
-from heapcraft.compare import compare_with_model, profile_for, _sizes, _tcache, _limit, _overflow
-from heapcraft.allocator import Profile, BORROWED
+from heapcraft.allocator import Profile
+from heapcraft.compare import _limit, _overflow, _sizes, _tcache, compare_with_model, profile_for
 
 
 def test_profile_for_known_versions():
@@ -19,7 +18,7 @@ def test_profile_for_known_versions():
 def test_profile_for_unknown_version():
     try:
         profile_for("not-a-version")
-        assert False, "should have raised ValueError"
+        raise AssertionError("should have raised ValueError")
     except ValueError:
         pass  # expected
 

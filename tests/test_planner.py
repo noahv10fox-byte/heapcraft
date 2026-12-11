@@ -99,3 +99,37 @@ def test_cli_help():
     with pytest.raises(SystemExit) as exc:
         main(["--help"])
     assert exc.value.code == 0
+
+def test_glibc_range_no_warning_when_in_range(capsys):
+    """The planner does not warn when glibc_min <= version <= glibc_max."""
+    from heapcraft.allocator import Profile
+    result = plan(Profile("2.35", key_check=True, safe_linking=True,
+                         glibc_min="2.30", glibc_max="2.40"),
+                  "leak", size=0x500, max_depth=3)
+    assert result is not None
+    err = capsys.readouterr().err
+    assert "warning" not in err
+
+
+def test_glibc_range_warns_when_below_min(capsys):
+    """The planner warns when the model version is below glibc_min."""
+    from heapcraft.allocator import Profile
+    result = plan(Profile("2.27", glibc_min="2.31", glibc_max="2.35"),
+                  "overlap", size=0x48, max_depth=6)
+    assert result is not None
+    err = capsys.readouterr().err
+    assert "warning" in err
+    assert "2.27" in err
+    assert "2.31" in err
+
+
+def test_glibc_range_warns_when_above_max(capsys):
+    """The planner warns when the model version is above glibc_max."""
+    from heapcraft.allocator import Profile
+    result = plan(Profile("2.43", glibc_min="2.27", glibc_max="2.31"),
+                  "poison", size=0x48, max_depth=8, target=0x7F0000002000)
+    assert result is not None
+    err = capsys.readouterr().err
+    assert "warning" in err
+    assert "2.43" in err
+    assert "2.31" in err
