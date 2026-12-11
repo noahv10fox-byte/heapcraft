@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heapcraft"
-version = "0.1.0"
+version = "0.2.0"
 description = "A glibc heap model with a planner for known exploitation primitives."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "heapcraft contributors" }]
 keywords = ["glibc", "heap", "tcache", "exploit-development", "security"]
+repository = "https://github.com/noahv10fox-byte/heapcraft"
+homepage = "https://github.com/noahv10fox-byte/heapcraft"
+
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
