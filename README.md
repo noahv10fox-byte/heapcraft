@@ -97,6 +97,144 @@ the stale handle: that is exactly what a use-after-free does.
 
 ---
 
+## Ejemplo real
+
+Salida real de `heapcraft plan --target overlap --glibc 2.31 --explain` (salida de la terminal, no inventada):
+
+```sh
+$ python -m heapcraft.cli plan --target overlap --glibc 2.31 --explain
+ 1. a = malloc(0x48)        -> 0x555555001000
+ 2. free(a)  (0x555555001000) -> tcache
+ 3. edit(a, 0, "")  clear the tcache key at 0x555555001000
+ 4. b = malloc(0x48)        -> 0x555555001000
+ 5. free(a)  (0x555555001000) -> tcache
+ 6. c = malloc(0x48)        -> 0x555555001000
+{
+  "profile": "2.31",
+  "top": "0x555555001050",
+  "tcache": {},
+  "fastbins": {},
+  "unsorted": [],
+  "live": [
+    {
+      "id": 1,
+      "addr": "0x555555001000",
+      "size": "0x50"
+    },
+    {
+      "id": 2,
+      "addr": "0x555555001000",
+      "size": "0x50"
+    }
+  ]
+}
+```
+
+`b` y `c` apuntan a la misma dirección. El plan también funciona cuando el paso 5 libera el handle antiguo: eso es exactamente lo que hace un use-after-free.
+
+Y `--json` para el objetivo poison con safe-linking:
+
+```sh
+$ python -m heapcraft.cli plan --target poison --glibc 2.35 --target-addr 0x7f0000002000 --json
+{
+  "goal": "poison",
+  "glibc": "2.35",
+  "profiles": {
+    "2.27": {
+      "version": "2.27",
+      "tcache_count": 7,
+      "tcache_max": "0x410",
+      "fast_max": "0x80",
+      "key_check": false,
+      "safe_linking": false
+    },
+    "2.31": {
+      "version": "2.31",
+      "tcache_count": 7,
+      "tcache_max": "0x410",
+      "fast_max": "0x80",
+      "key_check": true,
+      "safe_linking": false
+    },
+    "2.35": {
+      "version": "2.35",
+      "tcache_count": 7,
+      "tcache_max": "0x410",
+      "fast_max": "0x80",
+      "key_check": true,
+      "safe_linking": true
+    },
+    "2.43": {
+      "version": "2.43",
+      "tcache_count": 16,
+      "tcache_max": "0x410",
+      "fast_max": "0x0",
+      "key_check": true,
+      "safe_linking": true
+    }
+  },
+  "requirements": "An allocation must return address 0x7f0000002000",
+  "warnings": [],
+  "steps": [
+    {
+      "kind": "alloc",
+      "arg": 72,
+      "variant": ""
+    },
+    {
+      "kind": "free",
+      "arg": 0,
+      "variant": ""
+    },
+    {
+      "kind": "edit",
+      "arg": 0,
+      "variant": "poison"
+    },
+    {
+      "kind": "alloc",
+      "arg": 72,
+      "variant": ""
+    },
+    {
+      "kind": "alloc",
+      "arg": 72,
+      "variant": ""
+    }
+  ],
+  "nodes": 155,
+  "target": "0x7f0000002000",
+  "heap": {
+    "profile": "2.35",
+    "top": "0x555555001050",
+    "tcache": {
+      "0x50": [
+        0,
+        "0x7f0000002"
+      ]
+    },
+    "fastbins": {},
+    "unsorted": [],
+    "live": [
+      {
+        "id": 1,
+        "addr": "0x555555001000",
+        "size": "0x50"
+      },
+      {
+        "id": 2,
+        "addr": "0x7f0000002000",
+        "size": "0x50"
+      }
+    ]
+  }
+}
+```
+
+La sección `profiles` lista cada versión de glibc con sus campos clave. `requirements` describe qué necesita el objetivo. `warnings` está vacío cuando no hay advertencias (p.ej. cuando la versión del sistema está dentro del rango verificado del perfil).
+
+---
+
 
 ## 🛠️ Options
 
