@@ -131,7 +131,8 @@ def _candidates(heap: Heap, size: int, max_chunks: int = 4) -> list[Step]:
 
 def plan(profile: Profile | str = PROFILES["2.31"], goal: str = "overlap",
          size: int = 0x48, max_depth: int = 7, target: int = 0x7F0000002000,
-         max_nodes: int = MAX_NODES, max_chunks: int = 4) -> Plan | None:
+         max_nodes: int = MAX_NODES, max_chunks: int = 4,
+         system_glibc: str | None = None) -> Plan | None:
     """Find the shortest plan, or None. Raises ValueError for unknown goals."""
     if isinstance(profile, str):
         if profile not in PROFILES:
@@ -154,6 +155,25 @@ def plan(profile: Profile | str = PROFILES["2.31"], goal: str = "overlap",
             if not (m_key <= v_key <= x_key):
                 print(f"warning: {goal} primitive only verified for glibc {profile.glibc_min or '?'}-{profile.glibc_max or '?'}, "
                       f"modeling {ver} may give incomplete results", file=sys.stderr)
+        except (ValueError, IndexError):
+            pass
+    if system_glibc is None:
+        from .allocator import glibc_version
+        system_glibc = glibc_version()
+    if system_glibc and profile.glibc_min and profile.glibc_max:
+        try:
+            s_parts = system_glibc.split(".")
+            s_key = int(s_parts[0]) * 1000 + int(s_parts[1]) if len(s_parts) > 1 else int(s_parts[0]) * 1000
+            mn = profile.glibc_min
+            mx = profile.glibc_max
+            m_parts = mn.split(".")
+            x_parts = mx.split(".")
+            m_key = int(m_parts[0]) * 1000 + int(m_parts[1]) if len(m_parts) > 1 else int(m_parts[0]) * 1000
+            x_key = int(x_parts[0]) * 1000 + int(x_parts[1]) if len(x_parts) > 1 else int(x_parts[0]) * 1000
+            if not (m_key <= s_key <= x_key):
+                print(f"warning: {goal} primitive verified for glibc {mn}-{mx}, "
+                      f"but this system runs glibc {system_glibc} which is outside that range",
+                      file=sys.stderr)
         except (ValueError, IndexError):
             pass
     if goal not in GOALS:

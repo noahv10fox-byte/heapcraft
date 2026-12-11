@@ -95,6 +95,26 @@ PROFILES = {
                     key_check=True, safe_linking=True, glibc_min="2.43", glibc_max="2.43"),
 }
 
+def glibc_version() -> str | None:
+    """Return the system glibc version as "X.Y" or None if it cannot be read.
+
+    Used by the CLI to warn when the real glibc is outside a profile's range.
+    Test code can replace this function to simulate other glibc versions.
+    """
+    try:
+        import ctypes
+        import ctypes.util
+        libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
+        libc.gnu_get_libc_version.restype = ctypes.c_char_p
+        raw = libc.gnu_get_libc_version().decode()
+        parts = raw.split(".")
+        if len(parts) >= 2:
+            return f"{parts[0]}.{parts[1]}"
+        return None
+    except Exception:
+        return None
+
+
 
 @dataclass
 class Chunk:

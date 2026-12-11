@@ -133,3 +133,36 @@ def test_glibc_range_warns_when_above_max(capsys):
     assert "warning" in err
     assert "2.43" in err
     assert "2.31" in err
+
+def test_system_glibc_no_warning_when_in_range(capsys):
+    """No warning when the system glibc is within the profile's verified range."""
+    from heapcraft.allocator import Profile
+    result = plan(Profile("2.31", key_check=True, glibc_min="2.31", glibc_max="2.31"),
+                  "overlap", size=0x48, max_depth=7, system_glibc="2.31")
+    assert result is not None
+    err = capsys.readouterr().err
+    assert "warning" not in err
+
+
+def test_system_glibc_warns_when_below_min(capsys):
+    """Warning when the system glibc is below the profile's glibc_min."""
+    from heapcraft.allocator import Profile
+    result = plan(Profile("2.31", key_check=True, glibc_min="2.33", glibc_max="2.35"),
+                  "overlap", size=0x48, max_depth=7, system_glibc="2.31")
+    assert result is not None
+    err = capsys.readouterr().err
+    assert "warning" in err
+    assert "2.31" in err
+    assert "2.33" in err
+
+
+def test_system_glibc_warns_when_above_max(capsys):
+    """Warning when the system glibc is above the profile's glibc_max."""
+    from heapcraft.allocator import Profile
+    result = plan(Profile("2.31", key_check=True, glibc_min="2.27", glibc_max="2.31"),
+                  "overlap", size=0x48, max_depth=7, system_glibc="2.35")
+    assert result is not None
+    err = capsys.readouterr().err
+    assert "warning" in err
+    assert "2.35" in err
+    assert "2.31" in err
