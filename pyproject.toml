@@ -12,6 +12,10 @@ license = { text = "MIT" }
 authors = [{ name = "heapcraft contributors" }]
 keywords = ["glibc", "heap", "tcache", "exploit-development", "security"]
 
+[project.urls]
+Homepage = "https://github.com/noahv10fox-byte/heapcraft"
+Repository = "https://github.com/noahv10fox-byte/heapcraft"
+
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -20,6 +24,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+
 dev = ["pytest>=7", "ruff>=0.6"]
 
 [project.scripts]
