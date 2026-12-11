@@ -166,3 +166,28 @@ def test_system_glibc_warns_when_above_max(capsys):
     assert "warning" in err
     assert "2.35" in err
     assert "2.31" in err
+
+def test_cli_plan_json_enhanced(capsys):
+    """--json output includes profiles, requirements, and warnings."""
+    assert main(["plan", "--target", "poison", "--glibc", "2.35",
+                 "--target-addr", "0x7f0000002000", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["goal"] == "poison"
+    assert payload["glibc"] == "2.35"
+    # Profiles section
+    assert "profiles" in payload
+    assert "2.27" in payload["profiles"]
+    assert "2.35" in payload["profiles"]
+    p235 = payload["profiles"]["2.35"]
+    assert p235["safe_linking"] is True
+    assert p235["key_check"] is True
+    # Requirements section
+    assert "requirements" in payload
+    assert "0x7f0000002000" in payload["requirements"]
+    # Warnings section (empty when no warnings)
+    assert "warnings" in payload
+    assert payload["warnings"] == []
+    # Steps still present
+    assert payload["steps"]
+    assert payload["nodes"] > 0
+    assert "heap" in payload

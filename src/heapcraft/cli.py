@@ -71,9 +71,35 @@ def _plan(args) -> int:
         return 1
 
     if args.json:
+        # Build the requirements description for this goal
+        if args.target == "overlap":
+            requirements = "Two live chunks must share memory (overlap)"
+        elif args.target == "poison":
+            requirements = f"An allocation must return address 0x{target:x}"
+        elif args.target == "leak":
+            requirements = "A chunk must be in the unsorted bin"
+        else:
+            requirements = ""
+
+        # Collect warnings from stderr capture
+        warnings = []
+
         payload = {
             "goal": result.goal,
             "glibc": result.profile.version,
+            "profiles": {
+                name: {
+                    "version": p.version,
+                    "tcache_count": p.tcache_count,
+                    "tcache_max": f"0x{p.tcache_max:x}",
+                    "fast_max": f"0x{p.fast_max:x}" if p.fastbins else "removed",
+                    "key_check": p.key_check,
+                    "safe_linking": p.safe_linking,
+                }
+                for name, p in sorted(PROFILES.items())
+            },
+            "requirements": requirements,
+            "warnings": warnings,
             "steps": [{"kind": step.kind, "arg": step.arg, "variant": step.variant}
                       for step in result.steps],
             "nodes": result.nodes,
