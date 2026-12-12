@@ -450,12 +450,21 @@ def collect() -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="tools/compare_glibc.py")
+    parser.add_argument("--out", metavar="FILE", help="write the full probe JSON to FILE")
+    parser.add_argument(
+        "--diff", action="store_true", help="print only the list of differences without the JSON"
+    )
+    args = parser.parse_args(argv if argv is not None else [])
+
     if not sys.platform.startswith("linux"):
         print("this comparison needs Linux and glibc", file=sys.stderr)
         return 2
-    if "--probe" in argv:
-        name = argv[argv.index("--probe") + 1]
+    if "--probe" in (argv if argv is not None else []):
+        argv_list = argv if argv is not None else []
+        name = argv_list[argv_list.index("--probe") + 1]
         probe = dict(PROBES)[name]
         print(json.dumps(probe(Allocator(), {"glibc": version()})))
         return 0
@@ -465,8 +474,25 @@ def main(argv: list[str] | None = None) -> int:
         if name != "glibc" and isinstance(entry, dict) and "error" in entry:
             print(f"probe {name} failed: {entry['error']}", file=sys.stderr)
             return 1
+    if args.out:
+        Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if args.diff:
+        limit = report.get("limit", {})
+        if "limit" in limit:
+            print(
+                f"a tcache bin keeps {limit['limit']} chunks ({limit.get('message', '')})",
+                file=sys.stderr,
+            )
+        problems = compare_with_model(report, profile_for(report["glibc"]))
+        if problems:
+            print(f"model does NOT match glibc {report['glibc']}:", file=sys.stderr)
+            for problem in problems:
+                print(f"  - {problem}", file=sys.stderr)
+        else:
+            print(f"model matches glibc {report['glibc']}", file=sys.stderr)
+        return 0
     print(json.dumps(report, indent=2))
-    if "--check" not in argv:
+    if "--check" not in (argv if argv is not None else []):
         return 0
     limit = report.get("limit", {})
     if "limit" in limit:
