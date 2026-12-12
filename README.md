@@ -30,7 +30,6 @@ $ heapcraft plan --target poison --glibc 2.35 --size 0x48
 
 ---
 
-
 ## ⚠️ Scope note: read this first
 
 This tool is a **model and a planner**.
@@ -51,7 +50,6 @@ inside a signed engagement scope.
 Follow the law where you live. The authors accept no liability for misuse.
 
 ---
-
 
 ## 🧩 What the model reproduces
 
@@ -76,7 +74,6 @@ be wrong about a real build. That is why it is a planner and not a proof.
 
 ---
 
-
 ## 🚀 Quick start
 
 ```sh
@@ -99,7 +96,8 @@ the stale handle: that is exactly what a use-after-free does.
 
 ## Ejemplo real
 
-Salida real de `heapcraft plan --target overlap --glibc 2.31 --explain` (salida de la terminal, no inventada):
+Salida real de `heapcraft plan --target overlap --glibc 2.31 --explain` (salida
+de la terminal, no inventada):
 
 ```sh
 $ python -m heapcraft.cli plan --target overlap --glibc 2.31 --explain
@@ -130,7 +128,8 @@ $ python -m heapcraft.cli plan --target overlap --glibc 2.31 --explain
 }
 ```
 
-`b` y `c` apuntan a la misma dirección. El plan también funciona cuando el paso 5 libera el handle antiguo: eso es exactamente lo que hace un use-after-free.
+`b` y `c` apuntan a la misma dirección. El plan también funciona cuando el paso
+5 libera el handle antiguo: eso es exactamente lo que hace un use-after-free.
 
 Y `--json` para el objetivo poison con safe-linking:
 
@@ -231,10 +230,68 @@ $ python -m heapcraft.cli plan --target poison --glibc 2.35 --target-addr 0x7f00
 }
 ```
 
-La sección `profiles` lista cada versión de glibc con sus campos clave. `requirements` describe qué necesita el objetivo. `warnings` está vacío cuando no hay advertencias (p.ej. cuando la versión del sistema está dentro del rango verificado del perfil).
+La sección `profiles` lista cada versión de glibc con sus campos clave.
+`requirements` describe qué necesita el objetivo. `warnings` está vacío cuando
+no hay advertencias (p.ej. cuando la versión del sistema está dentro del rango
+verificado del perfil).
 
 ---
 
+## 📏 Límites
+
+- El planificador usa una sola talla de petición. Los trucos de tamaños
+  distintos (split, mismatch) necesitan una sesión manual.
+- Solo tres cargas de `edit` se prueban: borrar la clave, envenenar el enlace,
+  basura. No hay lectura ni primitivas auxiliares.
+- Un paso del plan es una sola operación. Un exploit real suele necesitar una
+  lectura antes de la escritura.
+- `--depth` por encima de 8 explora un espacio grande; el planificador deja en
+  60.000 nodos.
+- El modelo no cubre arenas por hilo, chunks `mmap`, `realloc`, el árbol de
+  bins grandes, consolidación hacia atrás, `MALLOC_PERTURB_` ni el valor exacto
+  de `tcache_key`.
+
+### Arquitectura del modelo
+
+El modelo no es el allocador real. Reproduce las reglas de disposición que las
+técnicas de explotación usan:
+
+- Chunk de 16 bytes alineados, cabecera de 0x10, tamaño mínimo 0x20.
+- Tcache: hasta 7 chunks por tamaño, LIFO; 16 desde la 2.43.
+- Fastbins: LIFO, tamaños hasta 0x80, se usan cuando el tcache está lleno;
+  desaparecen en la 2.43.
+- Unsorted bin: FIFO, los enlaces apuntan al arena, se parte cuando una
+  petición más pequeña entra.
+- Clave del tcache desde la 2.29: doble free con la clave intacta aborta.
+- Safe-linking desde la 2.32: `fd` se guarda como `ptr ^ (chunk >> 12)`.
+
+Los perfiles modelados son 2.27, 2.31, 2.35 y 2.43. El CLI los imprime con
+`heapcraft profiles`. El CI ejecuta `tools/compare_glibc.py --check` en
+Ubuntu 22.04 y 24.04 para comparar cada perfil con un glibc real.
+
+### Versiones probadas
+
+El flujo de CI cubre:
+
+- Linux: Ubuntu 22.04 y 24.04, con Python 3.10, 3.11, 3.12 y 3.13 en
+  ubuntu-24.04.
+- Windows: `windows-latest` con Python 3.12.
+- macOS: `macos-latest` con Python 3.12.
+- glibc real: Ubuntu 22.04 y 24.04 con `HEAPCRAFT_GLIBC_PROBES=1`.
+
+Los tests contra glibc real se saltan salvo si `HEAPCRAFT_GLIBC_PROBES=1`, por
+lo que no corren en máquinas sin glibc o fuera del job `glibc`.
+
+### Qué no detecta
+
+- Errores de tiempo real en un binario concreto: el modelo puede no coincidir
+  con una construcción de libc específica.
+- Técnicas que necesitan lectura, fugas de info o primitivas auxiliares.
+- Casos con tamaños mezclados dentro del mismo plan.
+- Arena locks, mmap chunks ni comportamiento por hilo.
+- Cualquier exploit listo para usar: esto es una planificación, no un payload.
+
+---
 
 ## 🛠️ Options
 
@@ -255,7 +312,6 @@ Exit codes: `0` plan found, `1` no plan, `2` bad input.
 
 ---
 
-
 ## 🧠 How the planner works
 
 1. **State.** A heap is a set of chunks, bins, a top pointer and the ids the
@@ -269,7 +325,6 @@ Exit codes: `0` plan found, `1` no plan, `2` bad input.
    address, the bin the chunk went to, and the exact value written.
 
 ---
-
 
 ## 📏 Limits
 
@@ -293,7 +348,6 @@ python tools/probe_glibc.py
 It is not part of the test suite, because it needs the target libc.
 
 ---
-
 
 ## 🧑‍💻 Development
 
