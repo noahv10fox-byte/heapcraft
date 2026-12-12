@@ -5,9 +5,14 @@ process, so the probes see a heap that nothing else has touched, and compare its
 JSON report with the model through `heapcraft.compare`.
 
 The CI runs them on two Ubuntu releases, which gives two real glibc versions.
+
+These tests are skipped by default because they measure the glibc that runs on
+the CI runner. They only make sense in the `glibc` job, where the probes meet
+a real glibc. Set `HEAPCRAFT_GLIBC_PROBES=1` to run them locally.
 """
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -16,8 +21,10 @@ import pytest
 
 from heapcraft.compare import compare_with_model, profile_for
 
-pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"),
-                                reason="needs Linux and glibc")
+pytestmark = pytest.mark.skipif(
+    not sys.platform.startswith("linux") or os.environ.get("HEAPCRAFT_GLIBC_PROBES") != "1",
+    reason="needs Linux and glibc; skip unless HEAPCRAFT_GLIBC_PROBES=1",
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,6 +55,14 @@ def test_every_probe_ran(report):
 
 def test_model_matches_this_glibc(report, profile):
     problems = compare_with_model(report, profile)
+    if problems:
+        print("\n===== compare_with_model report =====")
+        print(json.dumps({
+            "glibc": report.get("glibc"),
+            "problems": problems,
+            "report_keys": list(report.keys()),
+            "report": report,
+        }, indent=2))
     assert not problems, "\n".join(problems)
 
 

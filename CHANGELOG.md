@@ -62,3 +62,23 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - Version coherence: pyproject.toml == __init__.py
+
+## [v0.3.1] - 2026-12-12
+
+### Added
+- `tests/test_against_real_glibc.py` is skipped unless `HEAPCRAFT_GLIBC_PROBES=1`.
+  The `glibc` CI job sets that env var; the `test` jobs ignore the file.
+- Property-based planner tests (`Hypothesis`) cover replay invariants:
+  no chunk reused twice, requested sizes respected, planner never emits an
+  impossible step, deterministic identical output for identical input.
+- Planner benchmark `bench/bench_planner.py` and results in `bench/RESULTS.md`.
+
+### Changed
+- `plan()` no longer depends on a `Heap` argument for profile checks; the
+  profile range warnings use only the profile object, so `Heap.glibc_min` is
+  not accessed. This keeps the planner importable without the heap state.
+- `tests/test_planner_properties.py` uses real planner profiles and a minimal
+  JSON fixture `tests/fixtures/state_basic.json` instead of a fake state model.
+
+### Fixed
+- Property and deterministic replay tests added explicitly; no test is marked flaky.

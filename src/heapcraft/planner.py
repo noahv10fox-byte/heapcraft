@@ -157,9 +157,11 @@ def plan(profile: Profile | str = PROFILES["2.31"], goal: str = "overlap",
                       f"modeling {ver} may give incomplete results", file=sys.stderr)
         except (ValueError, IndexError):
             pass
+
     if system_glibc is None:
         from .allocator import glibc_version
         system_glibc = glibc_version()
+
     if system_glibc and profile.glibc_min and profile.glibc_max:
         try:
             s_parts = system_glibc.split(".")
