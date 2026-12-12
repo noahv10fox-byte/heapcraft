@@ -22,8 +22,15 @@ def _bench_one(profile_name, goal, size, max_depth, target, max_nodes, max_chunk
     for _ in range(repeat):
         start = time.perf_counter()
 
-        result = plan(profile, goal, size=size, max_depth=max_depth,
-                      target=target, max_nodes=max_nodes, max_chunks=max_chunks)
+        result = plan(
+            profile,
+            goal,
+            size=size,
+            max_depth=max_depth,
+            target=target,
+            max_nodes=max_nodes,
+            max_chunks=max_chunks,
+        )
 
         elapsed = time.perf_counter() - start
         times.append(elapsed)
@@ -78,7 +85,7 @@ def main():
             f.write(f"- plan found: {r['plan_found']}\n")
             f.write(f"- steps: {r['steps_in_plan']}\n")
             f.write(f"- nodes explored: {r['nodes_explored']}\n")
-            if r['plan_found']:
+            if r["plan_found"]:
                 f.write(f"- time min: {r['time_min_s']:.6f}s\n")
                 f.write(f"- time max: {r['time_max_s']:.6f}s\n")
                 f.write(f"- time mean: {r['time_mean_s']:.6f}s\n")

@@ -28,21 +28,44 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     planner = sub.add_parser("plan", help="find a sequence of heap calls")
-    planner.add_argument("--target", default="overlap", choices=GOALS,
-                         help="the primitive to reach (default: overlap)")
-    planner.add_argument("--glibc", default="2.31", choices=sorted(PROFILES),
-                         help="glibc behaviour to model (default: 2.31)")
-    planner.add_argument("--size", default="0x48", metavar="BYTES",
-                         help="request size for every malloc (default: 0x48)")
-    planner.add_argument("--depth", type=int, default=7, metavar="N",
-                         help="longest plan in steps (default: 7)")
-    planner.add_argument("--target-addr", default="0x7f0000002000", metavar="ADDR",
-                         help="address for the poison goal (default: 0x7f0000002000)")
-    planner.add_argument("--max-chunks", type=int, default=4, metavar="N",
-                         help="stop after this many allocations (default: 4)")
+    planner.add_argument(
+        "--target",
+        default="overlap",
+        choices=GOALS,
+        help="the primitive to reach (default: overlap)",
+    )
+    planner.add_argument(
+        "--glibc",
+        default="2.31",
+        choices=sorted(PROFILES),
+        help="glibc behaviour to model (default: 2.31)",
+    )
+    planner.add_argument(
+        "--size",
+        default="0x48",
+        metavar="BYTES",
+        help="request size for every malloc (default: 0x48)",
+    )
+    planner.add_argument(
+        "--depth", type=int, default=7, metavar="N", help="longest plan in steps (default: 7)"
+    )
+    planner.add_argument(
+        "--target-addr",
+        default="0x7f0000002000",
+        metavar="ADDR",
+        help="address for the poison goal (default: 0x7f0000002000)",
+    )
+    planner.add_argument(
+        "--max-chunks",
+        type=int,
+        default=4,
+        metavar="N",
+        help="stop after this many allocations (default: 4)",
+    )
     planner.add_argument("--json", action="store_true", help="machine-readable output")
-    planner.add_argument("--explain", action="store_true",
-                         help="print the final bins and live chunks")
+    planner.add_argument(
+        "--explain", action="store_true", help="print the final bins and live chunks"
+    )
     planner.add_argument("-q", "--quiet", action="store_true", help="hide the summary")
 
     profiles = sub.add_parser("profiles", help="list the glibc behaviours")
@@ -66,8 +89,10 @@ def _plan(args) -> int:
 
     result = plan(args.glibc, args.target, size, args.depth, target, max_chunks=args.max_chunks)
     if result is None:
-        print(f"heapcraft: no plan for {args.target} within {args.depth} steps on glibc "
-              f"{args.glibc}", file=sys.stderr)
+        print(
+            f"heapcraft: no plan for {args.target} within {args.depth} steps on glibc {args.glibc}",
+            file=sys.stderr,
+        )
         return 1
 
     if args.json:
@@ -82,8 +107,7 @@ def _plan(args) -> int:
             requirements = ""
 
         # Collect warnings from stderr capture
-        warnings = []
-
+        warnings: list[str] = []
         payload = {
             "goal": result.goal,
             "glibc": result.profile.version,
@@ -100,8 +124,10 @@ def _plan(args) -> int:
             },
             "requirements": requirements,
             "warnings": warnings,
-            "steps": [{"kind": step.kind, "arg": step.arg, "variant": step.variant}
-                      for step in result.steps],
+            "steps": [
+                {"kind": step.kind, "arg": step.arg, "variant": step.variant}
+                for step in result.steps
+            ],
             "nodes": result.nodes,
             "target": f"0x{result.target:x}",
             "heap": result.heap.snapshot() if result.heap else None,
@@ -114,20 +140,32 @@ def _plan(args) -> int:
     if args.explain and result.heap is not None:
         print(json.dumps(result.heap.snapshot(), indent=2))
     if not args.quiet:
-        print(f"heapcraft: {result.goal} on glibc {result.profile.version} in "
-              f"{len(result.steps)} steps, {result.nodes} nodes searched", file=sys.stderr)
+        print(
+            f"heapcraft: {result.goal} on glibc {result.profile.version} in "
+            f"{len(result.steps)} steps, {result.nodes} nodes searched",
+            file=sys.stderr,
+        )
     return 0
 
 
 def _profiles(args) -> int:
     if args.json:
-        print(json.dumps({name: {"version": profile.version,
-                                 "tcache_count": profile.tcache_count,
-                                 "tcache_max": profile.tcache_max,
-                                 "fast_max": profile.fast_max,
-                                 "key_check": profile.key_check,
-                                 "safe_linking": profile.safe_linking}
-                          for name, profile in sorted(PROFILES.items())}, indent=2))
+        print(
+            json.dumps(
+                {
+                    name: {
+                        "version": profile.version,
+                        "tcache_count": profile.tcache_count,
+                        "tcache_max": profile.tcache_max,
+                        "fast_max": profile.fast_max,
+                        "key_check": profile.key_check,
+                        "safe_linking": profile.safe_linking,
+                    }
+                    for name, profile in sorted(PROFILES.items())
+                },
+                indent=2,
+            )
+        )
         return 0
     for name, profile in sorted(PROFILES.items()):
         print(f"{name}: {profile.describe()}")

@@ -47,7 +47,7 @@ def test_tcache_keeps_seven_entries():
         heap.free(rid)
     size = chunk_size(0x70)
     assert heap.tcache_count[size] == 7
-    assert heap.fast.get(size) is not None            # the eighth went to a fastbin
+    assert heap.fast.get(size) is not None  # the eighth went to a fastbin
     assert heap.by_rid[rids[-1]].where == "fastbin"
 
 
@@ -117,7 +117,7 @@ def test_clearing_the_key_allows_a_double_free():
     heap = Heap(PROFILES["2.31"])
     a = heap.malloc(0x48)
     heap.free(a)
-    heap.edit(a, b"\x00" * 8, 8)      # use-after-free write
+    heap.edit(a, b"\x00" * 8, 8)  # use-after-free write
     heap.free(a)
     assert address(heap, heap.malloc(0x48)) == address(heap, a)
     assert address(heap, heap.malloc(0x48)) == address(heap, a)
@@ -156,7 +156,7 @@ def test_edit_on_a_freed_chunk_works():
     heap = Heap(PROFILES["2.31"])
     a = heap.malloc(0x48)
     heap.free(a)
-    heap.edit(a, p64(0x41414141), 0)   # use after free
+    heap.edit(a, p64(0x41414141), 0)  # use after free
     assert u64(heap.by_rid[a].user[0:8]) == 0x41414141
 
 

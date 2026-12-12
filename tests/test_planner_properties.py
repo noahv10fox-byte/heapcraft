@@ -13,14 +13,11 @@ Invariants
 
 from __future__ import annotations
 
-
-
 import pytest
-from hypothesis import given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from heapcraft.allocator import Heap, PROFILES
-from hypothesis import HealthCheck
+from heapcraft.allocator import PROFILES, Heap
 from heapcraft.planner import _apply, plan
 
 
@@ -152,15 +149,13 @@ def _new_heap(profile=None):
     return heap
 
 
-@pytest.fixture
-def fixture_profile():
-    return PROFILES["2.31"]
-
-
 # ---- invariants ----
 
+
 @given(requests=_request_strategy())
-@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@settings(
+    max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
 def test_each_step_uses_free_chunk(requests, fixture_profile):
     """In each step of the plan, the chunk used is free at that moment."""
     _plan = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
@@ -181,8 +176,11 @@ def test_each_step_uses_free_chunk(requests, fixture_profile):
             pytest.fail(f"unknown step kind: {step}")
         _apply(heap, step, _plan.target)
 
+
 @given(requests=_request_strategy())
-@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@settings(
+    max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
 def test_alloc_chunk_fits_requested_size(requests, fixture_profile):
     """The size that is requested fits in the chunk that is assigned."""
     _plan = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
@@ -208,11 +206,14 @@ def test_alloc_chunk_fits_requested_size(requests, fixture_profile):
             _apply(heap, step, _plan.target)
         else:
             pytest.fail(f"unknown step kind: {step}")
+
+
 def test_plan_is_deterministic(fixture_profile):
     """The same input produces exactly the same plan (determinism)."""
     a = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
     b = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
     assert _plan_equal_deterministic(a, b), "plan is not deterministic for identical input"
+
 
 def test_plan_does_not_use_unknown_chunk(fixture_profile):
     """No primitive is applied to a chunk the state does not contain."""
@@ -237,8 +238,10 @@ def _plano_equal(left, right):
     """Compare two Plan objects for structural equality."""
     return _heap_eq(left, right)
 
+
 def _step_tuple(step):
     return (step.kind, step.arg, step.variant)
+
 
 def _plan_to_tuple(plan):
     return (
@@ -249,18 +252,18 @@ def _plan_to_tuple(plan):
         plan.target,
     )
 
+
 def _plan_equal(left, right):
     return _plan_to_tuple(left) == _plan_to_tuple(right)
+
 
 def _chunks_equal(left, right):
     if not (hasattr(left, "by_rid") and hasattr(right, "by_rid")):
         return left == right
     if left.by_rid.keys() != right.by_rid.keys():
         return False
-    for rid in left.by_rid:
-        if left.by_rid[rid] != right.by_rid[rid]:
-            return False
-    return True
+    return all(left.by_rid[rid] == right.by_rid[rid] for rid in left.by_rid)
+
 
 def _cmp_key(obj, _seen=None):
     """Best-effort structural key for objects that do not implement __eq__."""
@@ -281,15 +284,21 @@ def _cmp_key(obj, _seen=None):
         if hasattr(obj, "__dict__"):
             return (type(obj), tuple(sorted((k, _cmp_key(v, _seen)) for k, v in vars(obj).items())))
         if hasattr(obj, "__slots__"):
-            return (type(obj), tuple(_cmp_key(getattr(obj, s, _MISS), _seen) for s in obj.__slots__))
+            return (
+                type(obj),
+                tuple(_cmp_key(getattr(obj, s, _MISS), _seen) for s in obj.__slots__),
+            )
         return (type(obj), obj)
     finally:
         _seen.discard(oid)
 
+
 _MISS = object()
+
 
 def _deterministic_equal(left, right, _seen=None):
     return _cmp_key(left, _seen) == _cmp_key(right, _seen)
+
 
 def _plan_equal_deterministic(left, right):
     return _deterministic_equal(left, right)

@@ -42,13 +42,16 @@ def _sizes(report: dict, profile: Profile, problems: list[str]) -> None:
             continue
         want = chunk_size(int(size, 16))
         if entry["chunk"] != want:
-            problems.append(f"sizes: malloc({size}) gives chunk 0x{entry['chunk']:x}, "
-                            f"the model says 0x{want:x}")
+            problems.append(
+                f"sizes: malloc({size}) gives chunk 0x{entry['chunk']:x}, the model says 0x{want:x}"
+            )
         request = int(size, 16)
         if entry["chunk"] - BORROWED < request:
-            problems.append(f"sizes: chunk 0x{entry['chunk']:x} leaves "
-                            f"0x{entry['chunk'] - BORROWED:x} usable bytes, less than "
-                            f"the 0x{request:x} request")
+            problems.append(
+                f"sizes: chunk 0x{entry['chunk']:x} leaves "
+                f"0x{entry['chunk'] - BORROWED:x} usable bytes, less than "
+                f"the 0x{request:x} request"
+            )
 
 
 def _tcache(report: dict, profile: Profile, problems: list[str]) -> None:
@@ -69,8 +72,10 @@ def _limit(report: dict, profile: Profile, problems: list[str]) -> None:
         problems.append(f"limit: {entry['error']}")
         return
     if entry["limit"] != profile.tcache_count:
-        problems.append(f"limit: a tcache bin keeps {entry['limit']} chunks "
-                        f"({entry['message']}), the model says {profile.tcache_count}")
+        problems.append(
+            f"limit: a tcache bin keeps {entry['limit']} chunks "
+            f"({entry['message']}), the model says {profile.tcache_count}"
+        )
 
 
 def _overflow(report: dict, profile: Profile, problems: list[str]) -> None:
@@ -80,8 +85,10 @@ def _overflow(report: dict, profile: Profile, problems: list[str]) -> None:
         return
     where = "a bin" if entry["bin_links"] else "a fastbin"
     if entry["bin_links"] == profile.fastbins:
-        problems.append(f"overflow: the free past tcache reaches {where}, the model "
-                        f"says fastbins are {'on' if profile.fastbins else 'off'}")
+        problems.append(
+            f"overflow: the free past tcache reaches {where}, the model "
+            f"says fastbins are {'on' if profile.fastbins else 'off'}"
+        )
 
 
 def _boundary(report: dict, profile: Profile, problems: list[str]) -> None:
@@ -94,8 +101,10 @@ def _boundary(report: dict, profile: Profile, problems: list[str]) -> None:
     for size, item in sorted(entry["sizes"].items()):
         expected = item["chunk"] <= profile.tcache_max
         if item["in_tcache"] != expected:
-            problems.append(f"boundary: size {size} in tcache is {item['in_tcache']}, "
-                            f"the model says {expected} (chunk 0x{item['chunk']:x})")
+            problems.append(
+                f"boundary: size {size} in tcache is {item['in_tcache']}, "
+                f"the model says {expected} (chunk 0x{item['chunk']:x})"
+            )
 
 
 def _safe_linking(report: dict, profile: Profile, problems: list[str]) -> None:
@@ -105,15 +114,19 @@ def _safe_linking(report: dict, profile: Profile, problems: list[str]) -> None:
         return
     expected = Heap(profile).link_value(entry["second"], entry["first"])
     if entry["stored"] != expected:
-        problems.append(f"safe_linking: glibc stored 0x{entry['stored']:x}, "
-                        f"the model says 0x{expected:x}")
+        problems.append(
+            f"safe_linking: glibc stored 0x{entry['stored']:x}, the model says 0x{expected:x}"
+        )
     if entry["encoded"] != profile.safe_linking:
-        problems.append(f"safe_linking: encoded is {entry['encoded']}, "
-                        f"the model says {profile.safe_linking}")
+        problems.append(
+            f"safe_linking: encoded is {entry['encoded']}, the model says {profile.safe_linking}"
+        )
     if entry["plain"] == profile.safe_linking:
-        problems.append("safe_linking: the stored link is "
-                        f"{'not ' if profile.safe_linking else ''}a plain pointer, "
-                        f"the model says encoding is {profile.safe_linking}")
+        problems.append(
+            "safe_linking: the stored link is "
+            f"{'not ' if profile.safe_linking else ''}a plain pointer, "
+            f"the model says encoding is {profile.safe_linking}"
+        )
 
 
 def _unsorted(report: dict, profile: Profile, problems: list[str]) -> None:
@@ -154,16 +167,17 @@ def _split(report: dict, profile: Profile, problems: list[str]) -> None:
         pass  # validation covered by dedicated test
 
 
-
 def _double_free(report: dict, profile: Profile, problems: list[str]) -> None:
     entry = report["double_free"]
     if "error" in entry:
         problems.append(f"double_free: {entry['error']}")
         return
     if entry["aborted"] != profile.key_check:
-        problems.append("double_free: glibc "
-                        f"{'aborts' if entry['aborted'] else 'allows'} a tcache double "
-                        f"free, the model says {'aborts' if profile.key_check else 'allows'}")
+        problems.append(
+            "double_free: glibc "
+            f"{'aborts' if entry['aborted'] else 'allows'} a tcache double "
+            f"free, the model says {'aborts' if profile.key_check else 'allows'}"
+        )
 
 
 def _reuse(report: dict, profile: Profile, problems: list[str]) -> None:
@@ -175,12 +189,21 @@ def _reuse(report: dict, profile: Profile, problems: list[str]) -> None:
         problems.append(f"reuse: {entry['error']}")
         return
     if not entry["reused"]:
-        problems.append("reuse: a request of the same size did not get the "
-                        "freed chunk back")
+        problems.append("reuse: a request of the same size did not get the freed chunk back")
 
 
-CHECKS = (_sizes, _tcache, _limit, _overflow, _boundary, _safe_linking, _unsorted,
-          _split, _reuse, _double_free)
+CHECKS = (
+    _sizes,
+    _tcache,
+    _limit,
+    _overflow,
+    _boundary,
+    _safe_linking,
+    _unsorted,
+    _split,
+    _reuse,
+    _double_free,
+)
 
 
 def compare_with_model(report: dict, profile: Profile | None = None) -> list[str]:

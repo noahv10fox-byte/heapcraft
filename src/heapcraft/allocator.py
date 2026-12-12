@@ -72,18 +72,20 @@ class Profile:
     tcache_count: int = 7
     tcache_max: int = 0x410
     fast_max: int = 0x80
-    fastbins: bool = True        # removed in 2.43
-    key_check: bool = False      # 2.29 and later
-    safe_linking: bool = False   # 2.32 and later
+    fastbins: bool = True  # removed in 2.43
+    key_check: bool = False  # 2.29 and later
+    safe_linking: bool = False  # 2.32 and later
     glibc_min: str | None = None
     glibc_max: str | None = None
 
     def describe(self) -> str:
-        fast = (f"up to 0x{self.fast_max:x}" if self.fastbins else "removed")
-        return (f"glibc {self.version}: tcache {self.tcache_count} entries up to "
-                f"0x{self.tcache_max:x}, fastbins {fast}, "
-                f"key check {'on' if self.key_check else 'off'}, "
-                f"safe-linking {'on' if self.safe_linking else 'off'}")
+        fast = f"up to 0x{self.fast_max:x}" if self.fastbins else "removed"
+        return (
+            f"glibc {self.version}: tcache {self.tcache_count} entries up to "
+            f"0x{self.tcache_max:x}, fastbins {fast}, "
+            f"key check {'on' if self.key_check else 'off'}, "
+            f"safe-linking {'on' if self.safe_linking else 'off'}"
+        )
 
 
 PROFILES = {
@@ -91,9 +93,18 @@ PROFILES = {
     "2.31": Profile("2.31", key_check=True, glibc_min="2.31", glibc_max="2.31"),
     "2.35": Profile("2.35", key_check=True, safe_linking=True, glibc_min="2.35", glibc_max="2.35"),
     # 2.43: fastbins still exist; will change when probe measures they're gone.
-    "2.43": Profile("2.43", tcache_count=16, fast_max=0, fastbins=True,
-                    key_check=True, safe_linking=True, glibc_min="2.43", glibc_max="2.43"),
+    "2.43": Profile(
+        "2.43",
+        tcache_count=16,
+        fast_max=0,
+        fastbins=True,
+        key_check=True,
+        safe_linking=True,
+        glibc_min="2.43",
+        glibc_max="2.43",
+    ),
 }
+
 
 def glibc_version() -> str | None:
     """Return the system glibc version as "X.Y" or None if it cannot be read.
@@ -104,6 +115,7 @@ def glibc_version() -> str | None:
     try:
         import ctypes
         import ctypes.util
+
         libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
         libc.gnu_get_libc_version.restype = ctypes.c_char_p
         raw = libc.gnu_get_libc_version().decode()
@@ -113,7 +125,6 @@ def glibc_version() -> str | None:
         return None
     except Exception:
         return None
-
 
 
 @dataclass
@@ -136,8 +147,12 @@ class Chunk:
 class Heap:
     """A single-arena heap with tcache, fastbins and the unsorted bin."""
 
-    def __init__(self, profile: Profile = PROFILES["2.31"], base: int = 0x555555001000,
-                 arena: int = 0x7F0000000000):
+    def __init__(
+        self,
+        profile: Profile = PROFILES["2.31"],
+        base: int = 0x555555001000,
+        arena: int = 0x7F0000000000,
+    ):
         self.profile = profile
         self.base = base
         self.top = base
@@ -173,8 +188,9 @@ class Heap:
         """Return the chunk at an address, or model one that the bins point at."""
         chunk = self.chunks.get(addr)
         if chunk is None:
-            chunk = Chunk(addr, size, bytearray(max(0, size - BORROWED)), in_use=False,
-                          where="outside")
+            chunk = Chunk(
+                addr, size, bytearray(max(0, size - BORROWED)), in_use=False, where="outside"
+            )
             self.chunks[addr] = chunk
         return chunk
 
@@ -186,7 +202,9 @@ class Heap:
         if not head:
             return None
         chunk = self._at(head, nb)
-        following = self._decode(chunk.addr, u64(chunk.user[0:8]))
+        following = self._decode(
+            chunk.addr, u64(bytes(chunk.user[0:8]))
+        )  # chunk.user is a bytearray
         self.tcache[nb] = following or None
         self.tcache_count[nb] = max(0, self.tcache_count.get(nb, 0) - 1)
         return chunk
@@ -196,7 +214,7 @@ class Heap:
         if not head:
             return None
         chunk = self._at(head, nb)
-        self.fast[nb] = u64(chunk.user[0:8]) or None
+        self.fast[nb] = u64(bytes(chunk.user[0:8])) or None  # chunk.user is a bytearray
         return chunk
 
     def _take_small(self, nb: int) -> Chunk | None:
@@ -221,15 +239,19 @@ class Heap:
                 return chunk
             if chunk.size >= nb + MIN_CHUNK:
                 del self.unsorted[index]
-                remainder = Chunk(chunk.addr + nb, chunk.size - nb,
-                                  bytearray(max(0, chunk.size - nb - BORROWED)),
-                                  in_use=False, where="unsorted")
+                remainder = Chunk(
+                    chunk.addr + nb,
+                    chunk.size - nb,
+                    bytearray(max(0, chunk.size - nb - BORROWED)),
+                    in_use=False,
+                    where="unsorted",
+                )
                 remainder.user[0:8] = p64(self.arena)
                 remainder.user[8:16] = p64(self.arena)
                 self.chunks[remainder.addr] = remainder
                 self.unsorted.append(remainder.addr)
                 chunk.size = nb
-                chunk.user = chunk.user[:max(0, nb - BORROWED)]
+                chunk.user = chunk.user[: max(0, nb - BORROWED)]
                 chunk.user.extend(b"\x00" * (max(0, nb - BORROWED) - len(chunk.user)))
                 return chunk
             del self.unsorted[index]
@@ -250,9 +272,13 @@ class Heap:
         if size > 0x100000:
             raise HeapError("this model does not handle very large requests")
         nb = chunk_size(size)
-        chunk = (self._take_tcache(nb) or self._take_fastbin(nb)
-                 or self._take_small(nb) or self._take_unsorted(nb)
-                 or self._take_top(nb))
+        chunk = (
+            self._take_tcache(nb)
+            or self._take_fastbin(nb)
+            or self._take_small(nb)
+            or self._take_unsorted(nb)
+            or self._take_top(nb)
+        )
         rid = self.next_rid
         self.next_rid += 1
         chunk.in_use = True
@@ -338,24 +364,48 @@ class Heap:
         return {
             "profile": self.profile.version,
             "top": f"0x{self.top:x}",
-            "tcache": {f"0x{size:x}": (count, f"0x{head:x}" if head else None)
-                        for size, head in sorted(self.tcache.items())
-                        for count in [self.tcache_count.get(size, 0)] if head or count},
-            "fastbins": {f"0x{size:x}": f"0x{head:x}" for size, head in sorted(self.fast.items())
-                          if head},
+            "tcache": {
+                f"0x{size:x}": (count, f"0x{head:x}" if head else None)
+                for size, head in sorted(self.tcache.items())
+                for count in [self.tcache_count.get(size, 0)]
+                if head or count
+            },
+            "fastbins": {
+                f"0x{size:x}": f"0x{head:x}" for size, head in sorted(self.fast.items()) if head
+            },
             "unsorted": [f"0x{addr:x}" for addr in self.unsorted],
-            "live": [{"id": rid, "addr": f"0x{self.by_rid[rid].addr:x}",
-                      "size": f"0x{self.by_rid[rid].size:x}"} for rid in sorted(self.live_rids)],
+            "live": [
+                {
+                    "id": rid,
+                    "addr": f"0x{self.by_rid[rid].addr:x}",
+                    "size": f"0x{self.by_rid[rid].size:x}",
+                }
+                for rid in sorted(self.live_rids)
+            ],
         }
 
     def signature(self) -> tuple:
         """A canonical form, for the planner's visited set."""
-        chunks = tuple(sorted(
-            (rid, chunk.addr, chunk.size, chunk.in_use, chunk.where, bytes(chunk.user[:16]))
-            for rid, chunk in self.by_rid.items()))
-        tcache = tuple(sorted((size, head or 0, self.tcache_count.get(size, 0))
-                              for size, head in self.tcache.items()))
+        chunks = tuple(
+            sorted(
+                (rid, chunk.addr, chunk.size, chunk.in_use, chunk.where, bytes(chunk.user[:16]))
+                for rid, chunk in self.by_rid.items()
+            )
+        )
+        tcache = tuple(
+            sorted(
+                (size, head or 0, self.tcache_count.get(size, 0))
+                for size, head in self.tcache.items()
+            )
+        )
         fast = tuple(sorted((size, head or 0) for size, head in self.fast.items()))
         small = tuple(sorted((size, tuple(addrs)) for size, addrs in self.small.items()))
-        return (chunks, tcache, fast, tuple(self.unsorted), small, self.top,
-                tuple(sorted(self.live_rids)))
+        return (
+            chunks,
+            tcache,
+            fast,
+            tuple(self.unsorted),
+            small,
+            self.top,
+            tuple(sorted(self.live_rids)),
+        )

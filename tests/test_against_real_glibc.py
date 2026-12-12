@@ -31,8 +31,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(scope="module")
 def report():
-    result = subprocess.run([sys.executable, str(ROOT / "tools" / "compare_glibc.py")],
-                            capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "compare_glibc.py")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
@@ -48,8 +52,11 @@ def test_glibc_has_tcache(report):
 
 
 def test_every_probe_ran(report):
-    failures = {name: entry["error"] for name, entry in report.items()
-                if isinstance(entry, dict) and "error" in entry}
+    failures = {
+        name: entry["error"]
+        for name, entry in report.items()
+        if isinstance(entry, dict) and "error" in entry
+    }
     assert not failures, f"probes failed on glibc {report['glibc']}: {failures}"
 
 
@@ -57,12 +64,17 @@ def test_model_matches_this_glibc(report, profile):
     problems = compare_with_model(report, profile)
     if problems:
         print("\n===== compare_with_model report =====")
-        print(json.dumps({
-            "glibc": report.get("glibc"),
-            "problems": problems,
-            "report_keys": list(report.keys()),
-            "report": report,
-        }, indent=2))
+        print(
+            json.dumps(
+                {
+                    "glibc": report.get("glibc"),
+                    "problems": problems,
+                    "report_keys": list(report.keys()),
+                    "report": report,
+                },
+                indent=2,
+            )
+        )
     assert not problems, "\n".join(problems)
 
 

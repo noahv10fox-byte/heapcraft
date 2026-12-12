@@ -149,8 +149,11 @@ def probe_tcache(lib: Allocator, size: int = 0x70, count: int = 17) -> dict:
         lib.free(pointer)
     keys = [lib.read(pointer + 8, 8) for pointer in pointers]
     marker = keys[0]
-    return {"freed": count, "keyed": sum(1 for key in keys if key == marker),
-            "key_is_zero": marker == b"\x00" * 8}
+    return {
+        "freed": count,
+        "keyed": sum(1 for key in keys if key == marker),
+        "key_is_zero": marker == b"\x00" * 8,
+    }
 
 
 LIMIT_SCRIPT = """import ctypes, sys
@@ -185,27 +188,35 @@ def probe_tcache_limit(report: dict) -> dict:
         major, minor = 0, 0
     limit = GLIBC_TCACHE_LIMITS.get((major, minor), default_tcache_limit)
     if limit == default_tcache_limit and glibc_version:
-        print(f"warning: unknown glibc version {glibc_version}, using default tcache limit {default_tcache_limit}", file=sys.stderr)
+        print(
+            f"warning: unknown glibc version {glibc_version}, using default tcache limit {default_tcache_limit}",
+            file=sys.stderr,
+        )
     # Find the tcache limit by testing counts from 1 upward.
     # N=1..7 -> "double free detected in tcache"
     # N=8+   -> "double free or corruption (fasttop)"
     # Limit is N-1.
     for count in range(1, 15):
-        result = subprocess.run([sys.executable, "-c", LIMIT_SCRIPT, str(0x70), str(count)],
-                                capture_output=True, text=True, check=False)
+        result = subprocess.run(
+            [sys.executable, "-c", LIMIT_SCRIPT, str(0x70), str(count)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         error = result.stderr.lower()
         if "double free or corruption" in error and "fasttop" in error:
             # First count that gives corruption, limit is count - 1
             found_limit = count - 1
-            return {"limit": found_limit,
-                    "count": count,
-                    "message": f"tcache limit {found_limit} for {glibc_version}"}
+            return {
+                "limit": found_limit,
+                "count": count,
+                "message": f"tcache limit {found_limit} for {glibc_version}",
+            }
         if "double free detected in tcache" in error:
             # Still in tcache regime, keep testing
             continue
     # If no corruption message found in tested range, return expected limit
-    return {"limit": limit, "count": limit + 1,
-            "message": f"at limit {limit} for {glibc_version}"}
+    return {"limit": limit, "count": limit + 1, "message": f"at limit {limit} for {glibc_version}"}
 
 
 def probe_overflow(lib: Allocator, count: int, size: int = 0x30) -> dict:
@@ -225,8 +236,13 @@ def probe_overflow(lib: Allocator, count: int, size: int = 0x30) -> dict:
     fd = lib.qword(overflow)
     bk = lib.qword(overflow, 8)
     in_heap = low <= fd < high
-    return {"size": f"0x{size:x}", "freed_before": count, "fd": fd, "bk": bk,
-            "bin_links": fd == bk and fd != 0 and not in_heap}
+    return {
+        "size": f"0x{size:x}",
+        "freed_before": count,
+        "fd": fd,
+        "bk": bk,
+        "bin_links": fd == bk and fd != 0 and not in_heap,
+    }
 
 
 def probe_boundary(lib: Allocator) -> dict:
@@ -235,8 +251,7 @@ def probe_boundary(lib: Allocator) -> dict:
     for size in BOUNDARY:
         pointer = lib.malloc(size)
         lib.free(pointer)
-        out[f"0x{size:x}"] = {"key": lib.read(pointer + 8, 8).hex(),
-                              "chunk": chunk_size(size)}
+        out[f"0x{size:x}"] = {"key": lib.read(pointer + 8, 8).hex(), "chunk": chunk_size(size)}
     # Every tcache entry holds the same key, so read one from a known size.
     known = lib.malloc(0x50)
     lib.free(known)
@@ -253,9 +268,13 @@ def probe_safe_linking(lib: Allocator) -> dict:
     lib.free(first)
     lib.free(second)
     stored = lib.qword(second)
-    return {"first": first, "second": second, "stored": stored,
-            "plain": stored == first,
-            "encoded": stored == (first ^ (second >> 12))}
+    return {
+        "first": first,
+        "second": second,
+        "stored": stored,
+        "plain": stored == first,
+        "encoded": stored == (first ^ (second >> 12)),
+    }
 
 
 def probe_unsorted(lib: Allocator, size: int = 0x500) -> dict:
@@ -279,9 +298,15 @@ def probe_unsorted(lib: Allocator, size: int = 0x500) -> dict:
     fd_in_heap = low <= fd < high
     # Check 3: malloc returns same address -> came from unsorted bin, not top
     same_malloc = lib.malloc(size) == pointer
-    return {"fd": fd, "bk": bk, "fd_equals_bk": fd == bk,
-        "fd_in_heap": fd_in_heap, "bk_outside_heap": bk_outside_heap,
-        "same_malloc": same_malloc, "heap": [low, high]}
+    return {
+        "fd": fd,
+        "bk": bk,
+        "fd_equals_bk": fd == bk,
+        "fd_in_heap": fd_in_heap,
+        "bk_outside_heap": bk_outside_heap,
+        "same_malloc": same_malloc,
+        "heap": [low, high],
+    }
 
 
 def probe_split(lib: Allocator, big: int = 0x1000, small: int = 0x500) -> dict:
@@ -310,9 +335,15 @@ def probe_split(lib: Allocator, big: int = 0x1000, small: int = 0x500) -> dict:
         fd = lib.qword(remainder)
         bk = lib.qword(remainder, 8)
         lib.free(taken)
-    return {"base": base, "taken": taken, "same": same, "inside": inside,
-            "remainder_fd": fd, "remainder_bk": bk,
-            "remainder_links_arena": bool(same) and fd == bk and not (low <= fd < high)}
+    return {
+        "base": base,
+        "taken": taken,
+        "same": same,
+        "inside": inside,
+        "remainder_fd": fd,
+        "remainder_bk": bk,
+        "remainder_links_arena": bool(same) and fd == bk and not (low <= fd < high),
+    }
 
 
 DOUBLE_FREE = """import ctypes
@@ -340,12 +371,15 @@ def probe_reuse(lib: Allocator, size: int = 0x500) -> dict:
 
 def probe_double_free() -> dict:
     """A second free of a tcache chunk. glibc aborts from 2.29 on."""
-    result = subprocess.run([sys.executable, "-c", DOUBLE_FREE],
-                            capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [sys.executable, "-c", DOUBLE_FREE], capture_output=True, text=True, check=False
+    )
     error = result.stderr.lower()
-    return {"code": result.returncode,
-            "aborted": result.returncode != 0,
-            "message": "double free detected in tcache" in error}
+    return {
+        "code": result.returncode,
+        "aborted": result.returncode != 0,
+        "message": "double free detected in tcache" in error,
+    }
 
 
 def _drain_tcache(lib: Allocator, limit: int = default_tcache_limit) -> list[int]:
@@ -367,8 +401,12 @@ PROBES = (
     ("lifo", lambda lib, report: probe_lifo(lib)),
     ("tcache", lambda lib, report: probe_tcache(lib)),
     ("limit", lambda lib, report: probe_tcache_limit(report)),
-    ("overflow", lambda lib, report: probe_overflow(
-        lib, report.get("limit", {}).get("limit", default_tcache_limit + 1))),
+    (
+        "overflow",
+        lambda lib, report: probe_overflow(
+            lib, report.get("limit", {}).get("limit", default_tcache_limit + 1)
+        ),
+    ),
     ("boundary", lambda lib, report: probe_boundary(lib)),
     ("safe_linking", lambda lib, report: probe_safe_linking(lib)),
     ("unsorted", lambda lib, report: probe_unsorted(lib)),
@@ -389,7 +427,10 @@ def run_isolated(name: str) -> dict:
     """
     result = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), "--probe", name],
-        capture_output=True, text=True, check=False)
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     if result.returncode != 0:
         return {"error": f"probe crashed: {result.stderr.strip()[-200:]}"}
     return json.loads(result.stdout)
@@ -429,8 +470,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     limit = report.get("limit", {})
     if "limit" in limit:
-        print(f"a tcache bin keeps {limit['limit']} chunks "
-              f"({limit.get('message', '')})", file=sys.stderr)
+        print(
+            f"a tcache bin keeps {limit['limit']} chunks ({limit.get('message', '')})",
+            file=sys.stderr,
+        )
     problems = compare_with_model(report, profile_for(report["glibc"]))
     if not problems:
         print(f"model matches glibc {report['glibc']}", file=sys.stderr)
