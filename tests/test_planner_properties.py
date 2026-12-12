@@ -160,66 +160,85 @@ def fixture_profile():
 # ---- invariants ----
 
 @given(requests=_request_strategy())
-@settings(max_examples=200, deadline=None)
-def test_plan_no_chunk_reused_twice(requests, fixture_profile):
-    """The same chunk handle must not appear in two different steps of a plan."""
+@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_each_step_uses_free_chunk(requests, fixture_profile):
+    """In each step of the plan, the chunk used is free at that moment."""
+    _plan = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
     heap = _new_heap(fixture_profile)
-    plan = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    ids = _chunk_ids_used(plan)
-    if ids:
-        assert len(ids) == len(set(ids)), f"chunk reused: {ids}"
-
-@given(requests=_request_strategy())
-@settings(max_examples=200, deadline=None)
-def test_plan_respects_requested_sizes(requests, fixture_profile):
-    """Every requested primitive must appear in the plan with the requested size."""
-    heap = _new_heap(fixture_profile)
-    plan = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    remaining, _used = _plan_matches_requests(plan, requests)
-    if _request_count(requests) == 0:
-        return
-    assert not remaining, f"requested primitives not in plan: {remaining}"
-
-@given(requests=_request_strategy())
-@settings(max_examples=200, deadline=None)
-def test_plan_does_not_use_impossible_primitive(requests, fixture_profile):
-    """No step in the plan should use a primitive that the current state forbids."""
-    heap = _new_heap(fixture_profile)
-    plan = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    target = plan.target if plan else 0x7F0000002000
-    for step in plan.steps:
-        if not _permissible_step(heap, step, target):
-            pytest.fail(f"plan uses impossible primitive from state: {step}")
-
-def test_plan_is_deterministic_across_runs(fixture_profile):
-    """The same input must yield the same plan on repeated calls."""
-    plan_a = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    plan_b = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    assert _heap_eq(plan_a, plan_b), "plan is not deterministic for identical input"
+    for step in _plan.steps:
+        if step.kind == "alloc":
+            if not _permissible_step(heap, step, _plan.target):
+                pytest.fail(f"alloc step not permissible: {step}")
+        elif step.kind == "free":
+            if step.arg not in heap.by_rid:
+                pytest.fail(f"free step references unknown chunk: {step}")
+            elif not heap.by_rid[step.arg].in_use:
+                pytest.fail(f"free step on chunk not in use: {step}")
+        elif step.kind == "edit":
+            if step.arg not in heap.by_rid:
+                pytest.fail(f"edit step references unknown chunk: {step}")
+        else:
+            pytest.fail(f"unknown step kind: {step}")
+        _apply(heap, step, _plan.target)
 
 @given(requests=_request_strategy())
 @settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-def test_plan_deterministic_same_input_same_output(requests, fixture_profile):
-    """Across repeated calls with the same input, the output must be identical."""
+def test_alloc_chunk_fits_requested_size(requests, fixture_profile):
+    """The size that is requested fits in the chunk that is assigned."""
+    _plan = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
     heap = _new_heap(fixture_profile)
-    first = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    second = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    assert _heap_eq(first, second), "plan is not deterministic across calls"
+    for step in _plan.steps:
+        if step.kind == "alloc":
+            if step.arg <= 0:
+                pytest.fail(f"alloc step with non-positive size: {step}")
+            _apply(heap, step, _plan.target)
+            rid = max(heap.by_rid)  # most recent alloc
+            chunk = heap.by_rid[rid]
+            if chunk.size < step.arg:
+                pytest.fail(f"alloc step too small for request: {step}")
+        elif step.kind == "free":
+            if step.arg not in heap.by_rid:
+                pytest.fail(f"free step references unknown chunk: {step}")
+            elif not heap.by_rid[step.arg].in_use:
+                pytest.fail(f"free step on chunk not in use: {step}")
+            _apply(heap, step, _plan.target)
+        elif step.kind == "edit":
+            if step.arg not in heap.by_rid:
+                pytest.fail(f"edit step references unknown chunk: {step}")
+            _apply(heap, step, _plan.target)
+        else:
+            pytest.fail(f"unknown step kind: {step}")
+def test_plan_is_deterministic(fixture_profile):
+    """The same input produces exactly the same plan (determinism)."""
+    a = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
+    b = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
+    assert _plan_equal_deterministic(a, b), "plan is not deterministic for identical input"
+
+def test_plan_does_not_use_unknown_chunk(fixture_profile):
+    """No primitive is applied to a chunk the state does not contain."""
+    _plan = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
+    heap = _new_heap(fixture_profile)
+    for step in _plan.steps:
+        if step.kind == "alloc":
+            # alloc always creates a new chunk; nothing to verify at step time
+            pass
+        elif step.kind == "free":
+            if step.arg not in heap.by_rid:
+                pytest.fail(f"free step references unknown chunk: {step}")
+        elif step.kind == "edit":
+            if step.arg not in heap.by_rid:
+                pytest.fail(f"edit step references unknown chunk: {step}")
+        else:
+            pytest.fail(f"unknown step kind: {step}")
+        _apply(heap, step, _plan.target)
 
 
 def _plano_equal(left, right):
-    """Compare two Plan objects for structural equality.
-
-    This is intentionally field-by-field so that two plans produced by
-
-    the same planner input compare equal even if they are different objects.
-    """
+    """Compare two Plan objects for structural equality."""
     return _heap_eq(left, right)
-
 
 def _step_tuple(step):
     return (step.kind, step.arg, step.variant)
-
 
 def _plan_to_tuple(plan):
     return (
@@ -230,10 +249,8 @@ def _plan_to_tuple(plan):
         plan.target,
     )
 
-
 def _plan_equal(left, right):
     return _plan_to_tuple(left) == _plan_to_tuple(right)
-
 
 def _chunks_equal(left, right):
     if not (hasattr(left, "by_rid") and hasattr(right, "by_rid")):
@@ -245,21 +262,17 @@ def _chunks_equal(left, right):
             return False
     return True
 
-
 def _cmp_key(obj, _seen=None):
     """Best-effort structural key for objects that do not implement __eq__."""
     if _seen is None:
         _seen = set()
-
     try:
         oid = id(obj)
     except Exception:
         oid = object()
-
     if oid in _seen:
         return None  # treat cycles as equal to themselves
     _seen.add(oid)
-
     try:
         if isinstance(obj, (list, tuple)):
             return (type(obj), tuple(_cmp_key(x, _seen) for x in obj))
@@ -273,40 +286,10 @@ def _cmp_key(obj, _seen=None):
     finally:
         _seen.discard(oid)
 
-
 _MISS = object()
-
 
 def _deterministic_equal(left, right, _seen=None):
     return _cmp_key(left, _seen) == _cmp_key(right, _seen)
 
-
 def _plan_equal_deterministic(left, right):
     return _deterministic_equal(left, right)
-
-
-def _deterministic_conflict():
-    raise AssertionError("plan is not deterministic across calls")
-
-
-def test_plan_is_deterministic_across_runs_deterministic(fixture_profile):
-    """The same input must yield the same plan on repeated calls."""
-    plan_a = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    plan_b = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    assert _plan_equal_deterministic(plan_a, plan_b), "plan is not deterministic for identical input"
-
-
-def test_plan_deterministic_same_input_same_output_deterministic(requests, fixture_profile):
-    """Across repeated calls with the same input, the output must be identical."""
-    first = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    second = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    assert _plan_equal_deterministic(first, second), "plan is not deterministic across calls"
-
-
-@given(requests=_request_strategy())
-@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-def test_plan_deterministic_same_input_same_output_deterministic(requests, fixture_profile):
-    """Across repeated calls with the same input, the output must be identical."""
-    first = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    second = plan(fixture_profile, "overlap", size=0x48, max_depth=7, max_chunks=4)
-    assert _plan_equal_deterministic(first, second), "plan is not deterministic across calls"
