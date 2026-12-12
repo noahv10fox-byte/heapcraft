@@ -10,7 +10,7 @@ import json
 import time
 from pathlib import Path
 
-from heapcraft.allocator import PROFILES, Heap
+from heapcraft.allocator import PROFILES
 from heapcraft.planner import plan
 
 
