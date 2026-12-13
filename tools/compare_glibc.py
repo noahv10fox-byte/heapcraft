@@ -156,7 +156,19 @@ def probe_tcache(lib: Allocator, size: int = 0x70, count: int = 17) -> dict:
     }
 
 
-LIMITS_TIMEOUT = 45  # seconds per count test; a hanging probe must not stall CI
+LIMITS_SCRIPT = """import ctypes, sys
+size, count = int(sys.argv[1]), int(sys.argv[2])
+libc = ctypes.CDLL(None)
+libc.malloc.restype = ctypes.c_void_p
+libc.malloc.argtypes = [ctypes.c_size_t]
+libc.free.argtypes = [ctypes.c_void_p]
+pointers = [libc.malloc(size) for _ in range(count)]
+for pointer in pointers:
+    libc.free(pointer)
+# Free the last freed chunk twice
+libc.free(pointers[-1])
+libc.free(pointers[-1])
+"""
 
 
 def probe_tcache_limit(report: dict) -> dict:
@@ -179,16 +191,28 @@ def probe_tcache_limit(report: dict) -> dict:
         )
     for count in range(1, 15):
         result = run_cpu_bound(
-            [sys.executable, "-c", LIMIT_SCRIPT, str(0x70), str(count)],
+            [sys.executable, "-c", LIMITS_SCRIPT, str(0x70), str(count)],
         )
         if result is None:
-            return {"limit": count - 1, "count": count, "message": f"timeout probing {count} for {glibc_version}"}
+            return {
+                "limit": count - 1,
+                "count": count,
+                "message": f"timeout probing {count} for {glibc_version}",
+            }
         error = result.stderr.lower()
         if "double free or corruption" in error and "fasttop" in error:
-            return {"limit": count - 1, "count": count, "message": f"tcache limit {count - 1} for {glibc_version}"}
+            return {
+                "limit": count - 1,
+                "count": count,
+                "message": f"tcache limit {count - 1} for {glibc_version}",
+            }
         if "double free detected in tcache" in error:
             continue
-    return {"limit": expected, "count": expected + 1, "message": f"at limit {expected} for {glibc_version}"}
+    return {
+        "limit": expected,
+        "count": expected + 1,
+        "message": f"at limit {expected} for {glibc_version}",
+    }
 
 
 def probe_overflow(lib: Allocator, count: int, size: int = 0x30) -> dict:
@@ -418,9 +442,7 @@ def run_isolated(name: str) -> dict:
     runs under a hard timeout in case it ever blocks on I/O or an abort-related
     kernel delay.
     """
-    result = run_cpu_bound(
-        [sys.executable, str(Path(__file__).resolve()), "--probe", name]
-    )
+    result = run_cpu_bound([sys.executable, str(Path(__file__).resolve()), "--probe", name])
     if result is None:
         return {"error": "probe timed out"}
     if result.returncode != 0:
