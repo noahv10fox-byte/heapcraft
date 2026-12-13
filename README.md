@@ -362,6 +362,8 @@ python -m pip install -e .[dev]
 python -m pytest -q
 ```
 
+Tests must cover changed logic; coverage is checked in CI (>= 90%).
+
 ```src/heapcraft/allocator.py   the glibc model
 src/heapcraft/planner.py     search and plan reporting
 src/heapcraft/cli.py         command line
