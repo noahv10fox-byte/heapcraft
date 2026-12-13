@@ -237,3 +237,17 @@ def test_cli_plan_json_enhanced(capsys):
     assert payload["steps"]
     assert payload["nodes"] > 0
     assert "heap" in payload
+
+
+def test_leak_plan_lines_includes_leak_info():
+    from heapcraft.allocator import PROFILES, Heap
+    from heapcraft.planner import Plan, Step
+
+    p = Plan("leak", PROFILES["2.31"], [Step("alloc", 0x500), Step("free", 0)])
+    h = Heap(PROFILES["2.31"])
+    r = h.malloc(0x500)
+    h.free(r)
+    p.heap = h
+    p.leak = h.unsorted_leaks()
+    lines = p.lines()
+    assert any("leak:" in line for line in lines)

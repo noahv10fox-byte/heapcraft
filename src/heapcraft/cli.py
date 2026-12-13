@@ -132,6 +132,16 @@ def _plan(args) -> int:
             "target": f"0x{result.target:x}",
             "heap": result.heap.snapshot() if result.heap else None,
         }
+        if result.goal == "leak":
+            payload["leak"] = [
+                {
+                    "chunk": f"0x{item['chunk']:x}",
+                    "fd": f"0x{item['fd']:x}",
+                    "bk": f"0x{item['bk']:x}",
+                    "points_to": item["points_to"],
+                }
+                for item in result.leak
+            ]
         print(json.dumps(payload, indent=2))
         return 0
 

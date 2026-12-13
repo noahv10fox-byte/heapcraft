@@ -186,3 +186,50 @@ def test_snapshot_lists_live_chunks():
     snapshot = heap.snapshot()
     assert snapshot["profile"] == "2.31"
     assert [entry["id"] for entry in snapshot["live"]] == [a]
+
+
+def test_profile_describe():
+    from heapcraft.allocator import Profile
+
+    p = Profile("2.31", key_check=True, safe_linking=False)
+    desc = p.describe()
+    assert "2.31" in desc
+    assert "key check on" in desc
+
+
+def test_unsorted_leaks():
+    from heapcraft.allocator import PROFILES, Heap
+
+    h = Heap(PROFILES["2.31"])
+    r = h.malloc(0x500)
+    h.free(r)
+    leaks = h.unsorted_leaks()
+    assert len(leaks) == 1
+    assert leaks[0]["points_to"] == "arena"
+    assert "fd" in leaks[0]
+
+
+def test_profile_describe_fastbins_removed():
+    from heapcraft.allocator import Profile
+
+    p = Profile("2.43", fastbins=False, fast_max=0)
+    desc = p.describe()
+    assert "removed" in desc
+
+
+def test_unsorted_leaks_empty():
+    from heapcraft.allocator import PROFILES, Heap
+
+    h = Heap(PROFILES["2.31"])
+    assert h.unsorted_leaks() == []
+
+
+def test_edit_negative_offset_raises():
+    from heapcraft.allocator import Heap, HeapError
+
+    h = Heap()
+    a = h.malloc(0x40)
+    import pytest
+
+    with pytest.raises(HeapError):
+        h.edit(a, b"x", offset=-1)

@@ -63,6 +63,13 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - Version coherence: pyproject.toml == __init__.py
 
+## [0.5.0] - 2026-12-13
+
+### Changed
+
+- `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
+  so the leaked arena address is visible without re-running the plan.
+
 ## [v0.4.0] - 2026-12-13
 
 ### Added

@@ -36,6 +36,7 @@ class Plan:
     heap: Heap | None = None
     nodes: int = 0
     target: int = 0
+    leak: list[dict[str, int | str]] = field(default_factory=list)
 
     def lines(self) -> list[str]:
         """Replay the plan and describe every step with real addresses."""
@@ -71,6 +72,12 @@ class Plan:
                 else:
                     heap.edit(step.arg, b"A" * 8, 0)
                     out.append(f"{index:2}. edit({_name(step.arg)}, 0, junk)")
+        if self.goal == "leak":
+            leaks = heap.unsorted_leaks()
+            for leak in leaks:
+                out.append(
+                    f"    leak: chunk 0x{leak['chunk']:x} fd=0x{leak['fd']:x} bk=0x{leak['bk']:x}"
+                )
         return out
 
 
@@ -247,7 +254,8 @@ def plan(
                 continue
             new_steps = [*steps, step]
             if _reaches(goal, new_heap, target):
-                return Plan(goal, profile, new_steps, new_heap, nodes, target)
+                leak_info = new_heap.unsorted_leaks() if goal == "leak" else []
+                return Plan(goal, profile, new_steps, new_heap, nodes, target, leak_info)
             signature = new_heap.signature()
             if signature in seen:
                 continue

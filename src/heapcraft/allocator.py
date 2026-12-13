@@ -354,6 +354,28 @@ class Heap:
         chunk.user[offset:end] = data
         self.log.append(f"edit({rid}, 0x{offset:x}, {len(data)} bytes)")
 
+    def unsorted_leaks(self) -> list[dict[str, int | str]]:
+        """Return fd/bk pointers of chunks in the unsorted bin.
+
+        These pointers leak arena addresses in a real glibc.
+        """
+        out: list[dict[str, int | str]] = []
+        for addr in self.unsorted:
+            chunk = self.chunks.get(addr)
+            if chunk is None:
+                continue
+            fd = u64(bytes(chunk.user[0:8]))
+            bk = u64(bytes(chunk.user[8:16]))
+            out.append(
+                {
+                    "chunk": addr,
+                    "fd": fd,
+                    "bk": bk,
+                    "points_to": "arena" if (fd == self.arena or bk == self.arena) else "heap",
+                }
+            )
+        return out
+
     # -- inspection --------------------------------------------------------
 
     def live(self) -> list[Chunk]:
