@@ -337,15 +337,21 @@ Exit codes: `0` plan found, `1` no plan, `2` bad input.
 
 ### Compare against a real glibc (Linux)
 
-`tools/probe_glibc.py` calls the real `malloc`/`free` through `ctypes` and prints
-the tcache order and the stored links. Run it on a Linux box to check that the
-model matches your libc:
+`tools/compare_glibc.py` calls the real `malloc`/`free` through `ctypes` and
+prints the tcache order, the tcache limit, safe-linking, the unsorted bin and
+the split result. Run it on a Linux box to check that the model matches your
+libc:
 
 ```sh
-python tools/probe_glibc.py
+python tools/compare_glibc.py
+python tools/compare_glibc.py --check
 ```
 
-It is not part of the test suite, because it needs the target libc.
+It is not part of the test suite, because it needs the target libc. In CI the
+`glibc` job (ubuntu-24.04) runs `--check` as a blocking check, and the
+`glibc-report` job (ubuntu-22.04, glibc 2.35) publishes `glibc-2.35.json` on
+the `glibc-report` branch without failing CI. The 2.35 probe was compared with
+the model and no difference was found.
 
 ---
 
@@ -362,6 +368,15 @@ src/heapcraft/cli.py         command line
 tests/                       allocator and planner tests, plus the glibc comparison
 tools/probe_glibc.py         Linux-only comparison against the real libc
 ```
+
+## Publicar una versión
+
+1. Update the version in `pyproject.toml` and `src/heapcraft/__init__.py`.
+2. Add a section to `CHANGELOG.md`.
+3. Commit and push to `main`.
+4. Create and push a tag: `git tag v0.4.0 && git push origin v0.4.0`.
+5. The `release.yml` workflow checks that the tag matches `pyproject.toml`,
+   builds wheel and sdist, and uploads them to the GitHub release.
 
 ## 📄 License
 

@@ -63,6 +63,24 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - Version coherence: pyproject.toml == __init__.py
 
+## [v0.4.0] - 2026-12-13
+
+### Added
+- Release workflow triggered by `v*` tags (wheel + sdist via `python -m build`,
+  published with `softprops/action-gh-release` and `GITHUB_TOKEN`).
+- glibc 2.35 report published on the `glibc-report` branch
+  (`glibc-2.35.json`) by the `glibc-report` CI job.
+
+### Changed
+- Version bumped to 0.4.0.
+- `glibc` CI job runs on ubuntu-24.04; the `glibc-report` job runs on
+  ubuntu-22.04 (glibc 2.35) with `continue-on-error: true` and publishes the
+  probe JSON via the GitHub Contents API.
+
+### Fixed
+- glibc 2.35 probe no longer hangs the CI: isolated probes with timeouts, and
+  the `glibc-report` job is non-blocking.
+
 ## [v0.3.1] - 2026-12-12
 
 ### Added
