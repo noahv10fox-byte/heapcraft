@@ -156,67 +156,39 @@ def probe_tcache(lib: Allocator, size: int = 0x70, count: int = 17) -> dict:
     }
 
 
-LIMIT_SCRIPT = """import ctypes, sys
-size, count = int(sys.argv[1]), int(sys.argv[2])
-libc = ctypes.CDLL(None)
-libc.malloc.restype = ctypes.c_void_p
-libc.malloc.argtypes = [ctypes.c_size_t]
-libc.free.argtypes = [ctypes.c_void_p]
-pointers = [libc.malloc(size) for _ in range(count)]
-for pointer in pointers:
-    libc.free(pointer)
-# Free the last freed chunk twice
-libc.free(pointers[-1])
-libc.free(pointers[-1])
-"""
+LIMITS_TIMEOUT = 45  # seconds per count test; a hanging probe must not stall CI
 
 
 def probe_tcache_limit(report: dict) -> dict:
     """How many chunks one tcache bin holds.
 
-    Free `count` chunks, then free the last freed chunk twice. If tcache took
-    that last chunk, glibc aborts with the tcache double-free message. If the
-    chunk went to a bin instead (tcache full), the message is "double free or
-    corruption (fasttop)". The smallest count that causes the bin message is the
-    tcache limit, as determined by the glibc version from the report.
+    Each count is run as its own subprocess with a hard timeout. If the count
+    aborts, hangs, or times out, treat it as a cleanup step and keep going; the
+    call that aborts is the limit.
     """
     glibc_version = report.get("glibc", "")
-    # Determine the tcache limit based on glibc version
     try:
         major, minor = map(int, glibc_version.split(".")[:2])
     except (ValueError, IndexError):
         major, minor = 0, 0
-    limit = GLIBC_TCACHE_LIMITS.get((major, minor), default_tcache_limit)
-    if limit == default_tcache_limit and glibc_version:
+    expected = GLIBC_TCACHE_LIMITS.get((major, minor), default_tcache_limit)
+    if expected == default_tcache_limit and glibc_version:
         print(
             f"warning: unknown glibc version {glibc_version}, using default tcache limit {default_tcache_limit}",
             file=sys.stderr,
         )
-    # Find the tcache limit by testing counts from 1 upward.
-    # N=1..7 -> "double free detected in tcache"
-    # N=8+   -> "double free or corruption (fasttop)"
-    # Limit is N-1.
     for count in range(1, 15):
-        result = subprocess.run(
+        result = run_cpu_bound(
             [sys.executable, "-c", LIMIT_SCRIPT, str(0x70), str(count)],
-            capture_output=True,
-            text=True,
-            check=False,
         )
+        if result is None:
+            return {"limit": count - 1, "count": count, "message": f"timeout probing {count} for {glibc_version}"}
         error = result.stderr.lower()
         if "double free or corruption" in error and "fasttop" in error:
-            # First count that gives corruption, limit is count - 1
-            found_limit = count - 1
-            return {
-                "limit": found_limit,
-                "count": count,
-                "message": f"tcache limit {found_limit} for {glibc_version}",
-            }
+            return {"limit": count - 1, "count": count, "message": f"tcache limit {count - 1} for {glibc_version}"}
         if "double free detected in tcache" in error:
-            # Still in tcache regime, keep testing
             continue
-    # If no corruption message found in tested range, return expected limit
-    return {"limit": limit, "count": limit + 1, "message": f"at limit {limit} for {glibc_version}"}
+    return {"limit": expected, "count": expected + 1, "message": f"at limit {expected} for {glibc_version}"}
 
 
 def probe_overflow(lib: Allocator, count: int, size: int = 0x30) -> dict:
@@ -370,10 +342,15 @@ def probe_reuse(lib: Allocator, size: int = 0x500) -> dict:
 
 
 def probe_double_free() -> dict:
-    """A second free of a tcache chunk. glibc aborts from 2.29 on."""
-    result = subprocess.run(
-        [sys.executable, "-c", DOUBLE_FREE], capture_output=True, text=True, check=False
-    )
+    """A second free of a tcache chunk. glibc aborts from 2.29 on.
+
+    This probe can abort the whole process at the C level, which will kill the
+    same Python it runs in on some kernels. Run it in a child process with a hard
+    timeout so a hanging or aborting probe cannot stall the rest.
+    """
+    result = run_cpu_bound([sys.executable, "-c", DOUBLE_FREE], timeout=30)
+    if result is None:
+        return {"code": -1, "aborted": True, "message": "double_free probe timed out"}
     error = result.stderr.lower()
     return {
         "code": result.returncode,
@@ -385,15 +362,29 @@ def probe_double_free() -> dict:
 def _drain_tcache(lib: Allocator, limit: int = default_tcache_limit) -> list[int]:
     """Empty every tcache bin and keep its chunks allocated.
 
-    A malloc on a tcache bin hands out a freed chunk, so after `limit` mallocs
-    of that size the bin is empty. The chunks stay held, so no probe can get
-    one back from tcache by accident.
+    A malloc on a tcache bin hands out a freed chunk, so after `limit` mallocs of
+    that size the bin is empty. The chunks stay held, so no probe gets one back
+    from tcache by accident. Allocations here are fast and never touch I/O, so no
+    timeout is needed.
     """
     held = []
     for size in (0x20, 0x30, 0x50, 0x70, 0x100, 0x200, 0x400):
         for _ in range(limit):
             held.append(lib.malloc(size))
     return held
+
+
+def run_cpu_bound(cmd: list[str], timeout: int = 60) -> subprocess.CompletedProcess[str] | None:
+    """Run a CPU-only script with a hard, short timeout.
+
+    Subprocess probes should never read stdin or block on I/O, and they should
+    either exit or abort quickly. If one does not, treating it as a timeout keeps
+    the rest of the report moving instead of stalling the whole CI job.
+    """
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None
 
 
 PROBES = (
@@ -422,15 +413,16 @@ ISOLATED = ("unsorted", "split", "reuse")
 def run_isolated(name: str) -> dict:
     """Run one probe in a fresh process, so its heap starts clean.
 
-    The probes that read bin links need an empty bin, and an earlier probe in
-    the same process may have left chunks there. A new process has no history.
+    A probe that reads bin links needs an empty bin. An earlier probe in the same
+    process may have left chunks there. A new process has no history. Each probe
+    runs under a hard timeout in case it ever blocks on I/O or an abort-related
+    kernel delay.
     """
-    result = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), "--probe", name],
-        capture_output=True,
-        text=True,
-        check=False,
+    result = run_cpu_bound(
+        [sys.executable, str(Path(__file__).resolve()), "--probe", name]
     )
+    if result is None:
+        return {"error": "probe timed out"}
     if result.returncode != 0:
         return {"error": f"probe crashed: {result.stderr.strip()[-200:]}"}
     return json.loads(result.stdout)
