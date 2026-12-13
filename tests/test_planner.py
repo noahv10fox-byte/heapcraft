@@ -251,3 +251,73 @@ def test_leak_plan_lines_includes_leak_info():
     p.leak = h.unsorted_leaks()
     lines = p.lines()
     assert any("leak:" in line for line in lines)
+
+
+def test_planner_unknown_goal():
+    import pytest
+
+    from heapcraft.planner import plan
+
+    with pytest.raises(ValueError):
+        plan(goal="nope")
+
+
+def test_planner_size_invalid():
+    import pytest
+
+    from heapcraft.planner import plan
+
+    with pytest.raises(ValueError):
+        plan(size=0)
+
+
+def test_planner_unknown_profile():
+    import pytest
+
+    from heapcraft.planner import plan
+
+    with pytest.raises(ValueError):
+        plan(profile="9.9")
+
+
+def test_planner_no_plan():
+    from heapcraft.planner import plan
+
+    assert plan(goal="overlap", max_depth=1) is None
+
+
+def test_plan_lines():
+    from heapcraft.planner import plan
+
+    p = plan(goal="overlap", max_depth=7)
+    assert p is not None
+    lines = p.lines()
+    assert any("malloc" in line for line in lines)
+
+
+def test_plan_poison_lines():
+    from heapcraft.planner import plan
+
+    p = plan(goal="poison", max_depth=7, target=0x7F0000002000)
+    assert p is not None
+    lines = p.lines()
+    assert any("fd ->" in line for line in lines)
+
+
+def test_plan_leak_lines():
+    from heapcraft.planner import plan
+
+    p = plan(goal="leak", size=0x500, max_depth=7)
+    assert p is not None
+    lines = p.lines()
+    assert any("leak:" in line for line in lines)
+
+
+def test_profile_name_glibc_versions(monkeypatch):
+    import heapcraft.allocator as alloc
+
+    monkeypatch.setattr(alloc, "glibc_version", lambda: "2.36")
+    from heapcraft import planner
+
+    # should not raise
+    planner.plan(goal="overlap", profile="2.31", max_depth=2)

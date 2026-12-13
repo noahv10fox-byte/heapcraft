@@ -70,6 +70,12 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.5.1] - 2026-12-13
+
+### Changed
+
+- Tests expanded to raise coverage above 90%.
+
 ## [v0.4.0] - 2026-12-13
 
 ### Added

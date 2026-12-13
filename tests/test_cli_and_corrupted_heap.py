@@ -130,3 +130,98 @@ def test_cli_rare_size_succeeds():
     payload = plan_json("--size", "0x1")
     assert payload["glibc"] == "2.31"
     assert len(payload["steps"]) >= 2
+
+
+def test_cli_size_bad():
+    from heapcraft.cli import main
+
+    assert main(["plan", "--size", "bad"]) == 2
+
+
+def test_cli_depth_too_large():
+    from heapcraft.cli import main
+
+    assert main(["plan", "--depth", "13"]) == 2
+
+
+def test_cli_depth_zero():
+    from heapcraft.cli import main
+
+    assert main(["plan", "--depth", "0"]) == 2
+
+
+def test_cli_size_negative():
+    from heapcraft.cli import main
+
+    assert main(["plan", "--size", "-5"]) == 2
+
+
+def test_cli_no_plan():
+    from heapcraft.cli import main
+
+    assert main(["plan", "--max-chunks", "1", "--depth", "1"]) == 1
+
+
+def test_cli_profiles():
+    from heapcraft.cli import main
+
+    assert main(["profiles"]) == 0
+
+
+def test_cli_profiles_json():
+    from heapcraft.cli import main
+
+    assert main(["profiles", "--json"]) == 0
+
+
+def test_cli_plan_explain():
+    from heapcraft.cli import main
+
+    assert main(["plan", "--explain", "--size", "0x500"]) == 0
+
+
+def test_cli_plan_json():
+    from heapcraft.cli import main
+
+    assert main(["plan", "--json", "--size", "0x500"]) == 0
+
+
+def test_cli_plan_leak_json():
+    from heapcraft.cli import main
+
+    assert main(["plan", "--target", "leak", "--json", "--size", "0x500"]) == 0
+
+
+def test_cli_plan_poison_json():
+    from heapcraft.cli import main
+
+    assert (
+        main(
+            [
+                "plan",
+                "--target",
+                "poison",
+                "--json",
+                "--size",
+                "0x500",
+                "--target-addr",
+                "0x555555001000",
+            ]
+        )
+        == 0
+    )
+
+
+def test_cli_version():
+    import pytest
+
+    from heapcraft.cli import main
+
+    with pytest.raises(SystemExit):
+        main(["--version"])
+
+
+def test_cli_quiet():
+    from heapcraft.cli import main
+
+    assert main(["plan", "-q", "--size", "0x500"]) == 0
