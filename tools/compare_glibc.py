@@ -406,7 +406,14 @@ def run_cpu_bound(cmd: list[str], timeout: int = 60) -> subprocess.CompletedProc
     the rest of the report moving instead of stalling the whole CI job.
     """
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+        )
     except subprocess.TimeoutExpired:
         return None
 
@@ -466,19 +473,28 @@ def collect() -> dict:
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
+    # The isolated probes re-run this file with `--probe <name>`. When the script
+    # started from the shell, `argv` was an empty list, so the flag was ignored and
+    # every child re-ran the whole probe set: infinite recursion that looked like a
+    # hang until the timeout killed it.
+    argv = list(sys.argv[1:] if argv is None else argv)
+
     parser = argparse.ArgumentParser(prog="tools/compare_glibc.py")
     parser.add_argument("--out", metavar="FILE", help="write the full probe JSON to FILE")
     parser.add_argument(
         "--diff", action="store_true", help="print only the list of differences without the JSON"
     )
-    args = parser.parse_args(argv if argv is not None else [])
+    parser.add_argument(
+        "--check", action="store_true", help="compare with the model and fail on a mismatch"
+    )
+    parser.add_argument("--probe", metavar="NAME", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
 
     if not sys.platform.startswith("linux"):
         print("this comparison needs Linux and glibc", file=sys.stderr)
         return 2
-    if "--probe" in (argv if argv is not None else []):
-        argv_list = argv if argv is not None else []
-        name = argv_list[argv_list.index("--probe") + 1]
+    if "--probe" in argv:
+        name = argv[argv.index("--probe") + 1]
         probe = dict(PROBES)[name]
         print(json.dumps(probe(Allocator(), {"glibc": version()})))
         return 0
@@ -506,7 +522,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"model matches glibc {report['glibc']}", file=sys.stderr)
         return 0
     print(json.dumps(report, indent=2))
-    if "--check" not in (argv if argv is not None else []):
+    if "--check" not in argv:
         return 0
     limit = report.get("limit", {})
     if "limit" in limit:

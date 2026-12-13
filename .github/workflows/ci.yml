@@ -48,7 +48,7 @@ jobs:
       - name: Detect glibc version
         run: python3 -B -c "import ctypes, ctypes.util; libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6'); libc.gnu_get_libc_version.restype = ctypes.c_char_p; print(libc.gnu_get_libc_version().decode())"
       - name: Compare the model with glibc
-        run: python3 -B tools/compare_glibc.py --check
+        run: timeout 180 python3 -B tools/compare_glibc.py --check
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -60,10 +60,6 @@ jobs:
       # cobertura (85 %) lo vigila el job `test`, no este.
       - name: Test
         run: python -m pytest -q --tb=line tests/test_against_real_glibc.py
-      # glibc 2.2.4 (ubuntu-22.04) uses glibc 2.35, and the probe against that
-      # version currently disagrees with the model. That mismatch is still under
-      # investigation in the separate job `glibc-report`, not here, so CI stays
-      # green while the probe and model are compared side by side.
       - name: Report glibc version and status
         if: always()
         run: |
@@ -74,63 +70,39 @@ jobs:
           print('glibc version on CI:', libc.gnu_get_libc_version().decode())
           PY
 
+  # glibc 2.35 (ubuntu-22.04) is still being compared with the model. This job
+  # records what glibc 2.35 actually does and publishes it on the branch
+  # `glibc-report`, so the difference can be read without job logs. It never
+  # fails CI: the blocking check is the `glibc` job above.
   glibc-report:
-    name: report real glibc probe (does not fail CI)
+    name: report real glibc 2.35 probe (does not fail CI)
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     continue-on-error: true
     permissions:
       contents: write
+    env:
+      HEAPCRAFT_GLIBC_PROBES: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: python -m pip install -q -e .[dev]
-      - name: Run glibc probe and publish report
-        env:
-          HEAPCRAFT_GLIBC_PROBES: "1"
+      - name: Run glibc probe and save the report
         run: |
-          set -o pipefail
-          VERSION=$(timeout 60 python3 -B -c "import ctypes, ctypes.util; libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6'); libc.gnu_get_libc_version.restype = ctypes.c_char_p; print(libc.gnu_get_libc_version().decode())")
+          VERSION=$(python3 -B -c "import ctypes, ctypes.util; libc = ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6'); libc.gnu_get_libc_version.restype = ctypes.c_char_p; print(libc.gnu_get_libc_version().decode())")
           echo "glibc version: $VERSION"
-          timeout 120 python3 -B tools/compare_glibc.py --out glibc-${VERSION}.json --diff || true
-          echo "GLIBC_VERSION=$VERSION" >> $GITHUB_ENV
-      - name: Publish glibc probe report
+          timeout 180 python3 -B tools/compare_glibc.py --out "glibc-${VERSION}.json" --diff || true
+          ls -l glibc-*.json || true
+      - name: Publish the report on the glibc-report branch
         if: always()
-        env:
-          GLIBC_FILE: glibc-${{ env.GLIBC_VERSION }}.json
         run: |
-          set -o pipefail
-          if [ ! -f "$GLIBC_FILE" ]; then
+          shopt -s nullglob
+          files=(glibc-*.json)
+          if [ ${#files[@]} -eq 0 ]; then
             echo "no glibc report file to publish"
             exit 0
           fi
-          PAYLOAD=$(python3 -B -c "import json, base64, sys; print(json.dumps({'message': 'glibc probe report from CI', 'content': base64.b64encode(open(sys.argv[1], 'rb').read()).decode()}))" "$GLIBC_FILE")
-          CONTENTS_API="https://api.github.com/repos/${{ github.repository }}/contents/$GLIBC_FILE"
-          # Try to use the existing glibc-report branch if it already exists.
-          EXISTS=$(curl -f -sS -o /dev/null -w '%{http_code}' -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/branches/glibc-report" || true)
-          if [ "$EXISTS" = "200" ]; then
-            SHA=$(curl -f -sS -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/contents/$GLIBC_FILE?ref=glibc-report" | python3 -B -c "import json, sys; d=json.load(sys.stdin); print(d.get('sha',''))") || true
-            if [ -n "$SHA" ]; then
-              DATA=$(echo "$PAYLOAD" | python3 -B -c "import json, sys; d=json.load(sys.stdin); d['sha']=$d.get('commit',{}).get('sha',''); print(json.dumps(d))")
-              curl -f -sS -X PUT "$CONTENTS_API" \
-                -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-                -H "Accept: application/vnd.github+json" \
-                -H "X-GitHub-Api-Version: 2022-11-28" \
-                -d "$DATA" \
-                -d "{\"branch\": \"glibc-report\", \"SHA\": \"$SHA\"}"
-            else
-              curl -f -sS -X PUT "$CONTENTS_API" \
-                -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-                -H "Accept: application/vnd.github+json" \
-                -H "X-GitHub-Api-Version: 2022-11-28" \
-                -d "$(echo "$PAYLOAD")" \
-                -d "{\"branch\": \"glibc-report\"}"
-            fi
-          else
-            curl -f -sS -X PUT "$CONTENTS_API" \
-              -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-              -H "Accept: application/vnd.github+json" \
-              -H "X-GitHub-Api-Version: 2022-11-28" \
-              -d "$(echo "$PAYLOAD")" \
-              -d "{\"branch\": \"glibc-report\"}"
-          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B glibc-report
+          git add "${files[@]}"
+          git commit -m "glibc probe report from CI"
+          git push --force origin glibc-report
