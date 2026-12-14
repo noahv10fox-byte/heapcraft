@@ -312,3 +312,52 @@ def test_alloc_after_chunk_already_in_bin():
     b = h.malloc(0x48)
     assert h.by_rid[b].addr == h.by_rid[a].addr
     assert h.by_rid[b].source == "tcache"
+
+
+def test_snapshot_reports_tcache_state():
+    from heapcraft.allocator import PROFILES, Heap
+
+    h = Heap(PROFILES["2.31"])
+    a = h.malloc(0x48)
+    h.free(a)
+    snap = h.snapshot()
+    state = snap["tcache_state"]["0x50"]
+    assert state["count"] == 1
+    assert state["capacity"] == 7
+    assert state["space_left"] == 6
+    assert state["head"].startswith("0x")
+
+
+def test_snapshot_tcache_full_space_left_zero():
+    from heapcraft.allocator import PROFILES, Heap
+
+    h = Heap(PROFILES["2.31"])
+    rids = [h.malloc(0x48) for _ in range(7)]
+    for rid in rids:
+        h.free(rid)
+    snap = h.snapshot()
+    state = snap["tcache_state"]["0x50"]
+    assert state["count"] == 7
+    assert state["space_left"] == 0
+
+
+def test_snapshot_large_chunk_no_tcache_state():
+    from heapcraft.allocator import PROFILES, Heap
+
+    h = Heap(PROFILES["2.31"])
+    a = h.malloc(0x500)
+    h.free(a)
+    snap = h.snapshot()
+    # large chunk goes to unsorted, not tcache
+    assert "0x510" not in snap.get("tcache_state", {})
+    assert snap["unsorted"]
+
+
+def test_snapshot_one_request_shape():
+    from heapcraft.allocator import PROFILES, Heap
+
+    h = Heap(PROFILES["2.31"])
+    h.malloc(0x20)
+    snap = h.snapshot()
+    assert snap["schema_version"] == 1
+    assert isinstance(snap["tcache_state"], dict)

@@ -392,15 +392,30 @@ class Heap:
         return [self.by_rid[rid] for rid in sorted(self.live_rids)]
 
     def snapshot(self) -> dict:
+        profile = self.profile
+        tcache = {
+            f"0x{size:x}": (count, f"0x{head:x}" if head else None)
+            for size, head in sorted(self.tcache.items())
+            for count in [self.tcache_count.get(size, 0)]
+            if head or count
+        }
+        tcache_state = {}
+        for size, head in sorted(self.tcache.items()):
+            count = self.tcache_count.get(size, 0)
+            cap = profile.tcache_count if size <= profile.tcache_max else 0
+            if count or cap:
+                tcache_state[f"0x{size:x}"] = {
+                    "count": count,
+                    "capacity": cap,
+                    "space_left": max(0, cap - count),
+                    "head": f"0x{head:x}" if head else None,
+                }
         return {
-            "profile": self.profile.version,
+            "schema_version": 1,
+            "profile": profile.version,
             "top": f"0x{self.top:x}",
-            "tcache": {
-                f"0x{size:x}": (count, f"0x{head:x}" if head else None)
-                for size, head in sorted(self.tcache.items())
-                for count in [self.tcache_count.get(size, 0)]
-                if head or count
-            },
+            "tcache": tcache,
+            "tcache_state": tcache_state,
             "fastbins": {
                 f"0x{size:x}": f"0x{head:x}" for size, head in sorted(self.fast.items()) if head
             },

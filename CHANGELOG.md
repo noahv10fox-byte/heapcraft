@@ -70,6 +70,16 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.8.0] - 2026-12-14
+
+### Added
+- `snapshot()` now includes `tcache_state` per bin: `count`, `capacity`,
+  `space_left` and `head`. `schema_version` is `1`.
+- The old `tcache` field is kept for compatibility.
+
+### Changed
+- `snapshot()` now carries `schema_version: 1`.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

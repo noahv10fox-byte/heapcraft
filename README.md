@@ -94,6 +94,24 @@ the stale handle: that is exactly what a use-after-free does.
 
 ---
 
+## Tcache state
+
+`snapshot()` and the JSON report now include `tcache_state` for each tcache
+bin: `count`, `capacity`, and `space_left`. This tells you if tcache is full
+before a free (a full tcache sends the next free to fastbin/unsorted).
+
+```json
+{
+  "count": 7,
+  "capacity": 7,
+  "space_left": 0,
+  "head": "0x5555550011e0"
+}
+```
+
+The old `tcache` field stays the same for compatibility. `schema_version`
+is `1`.
+
 ## Ejemplo real
 
 Salida real de `heapcraft plan --target overlap --glibc 2.31 --depth 2 --json`
