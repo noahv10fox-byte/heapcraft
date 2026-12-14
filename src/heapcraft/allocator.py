@@ -153,11 +153,13 @@ class Heap:
         profile: Profile = PROFILES["2.31"],
         base: int = 0x555555001000,
         arena: int = 0x7F0000000000,
+        arena_size: int = 0x21000,
     ):
         self.profile = profile
         self.base = base
         self.top = base
         self.arena = arena
+        self.top_size = arena_size
         self.chunks: dict[int, Chunk] = {}
         self.by_rid: dict[int, Chunk] = {}
         self.live_rids: set[int] = set()
@@ -314,6 +316,7 @@ class Heap:
         chunk = Chunk(self.top, nb, bytearray(nb - BORROWED), in_use=False, where="top")
         self.chunks[chunk.addr] = chunk
         self.top += nb
+        self.top_size = max(0, self.top_size - nb)
         return chunk
 
     # -- public API --------------------------------------------------------
@@ -475,6 +478,7 @@ class Heap:
             "schema_version": 1,
             "profile": profile.version,
             "top": f"0x{self.top:x}",
+            "top_size": self.top_size,
             "tcache": tcache,
             "tcache_state": tcache_state,
             "fastbins": {

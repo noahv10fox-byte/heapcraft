@@ -152,6 +152,22 @@ Limits: small bins only receive chunks during an unsorted scan; a chunk that
 fits exactly is consumed, not sorted. Consolidation with a free neighbour is
 not modelled backwards.
 
+## Top chunk size
+
+`snapshot()` now includes `top_size`: the number of bytes left in the top
+(wilderness) chunk. This helps plan House of Force style attacks and to see
+how much space remains before the heap would grow.
+
+```json
+{
+  "top": "0x555555001050",
+  "top_size": 135088
+}
+```
+
+Limits: `top_size` only goes down when the top chunk is split. The model does
+not merge freed chunks back into the top chunk.
+
 ## Overlapping chunks
 
 `snapshot()` now includes `overlaps`: pairs of live chunks whose memory ranges
