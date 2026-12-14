@@ -9,3 +9,4 @@ dist/
 findings/
 *.input
 *.bak
+.coverage
