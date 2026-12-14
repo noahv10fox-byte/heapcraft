@@ -321,3 +321,73 @@ def test_profile_name_glibc_versions(monkeypatch):
 
     # should not raise
     planner.plan(goal="overlap", profile="2.31", max_depth=2)
+
+
+def test_plan_with_reason_reports_failure():
+    from heapcraft.planner import plan_with_reason
+
+    result, reason = plan_with_reason(goal="overlap", profile="2.31", size=0x48, max_depth=2)
+    assert result is None
+    assert "no plan" in reason
+
+
+def test_plan_with_reason_reports_success():
+    from heapcraft.planner import plan_with_reason
+
+    result, reason = plan_with_reason(goal="overlap", profile="2.31", size=0x48, max_depth=7)
+    assert result is not None
+    assert reason == "ok"
+    assert result.nodes > 0
+
+
+def test_plan_validates_size_too_large():
+    import pytest
+
+    from heapcraft.planner import plan_with_reason
+
+    with pytest.raises(ValueError, match="very large"):
+        plan_with_reason(goal="overlap", profile="2.31", size=0x200000)
+
+
+def test_plan_validates_max_chunks():
+    import pytest
+
+    from heapcraft.planner import plan_with_reason
+
+    with pytest.raises(ValueError, match="max_chunks"):
+        plan_with_reason(goal="overlap", profile="2.31", max_chunks=0)
+
+
+def test_cli_plan_json_reports_failure_reason():
+    import contextlib
+    import io
+
+    from heapcraft.cli import main
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = main(["plan", "--target", "overlap", "--glibc", "2.31", "--depth", "2", "--json"])
+    assert rc == 1
+    import json
+
+    payload = json.loads(buf.getvalue())
+    assert payload["ok"] is False
+    assert "reason" in payload
+
+
+def test_cli_plan_json_reports_success_metadata():
+    import contextlib
+    import io
+    import json
+
+    from heapcraft.cli import main
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = main(["plan", "--target", "overlap", "--glibc", "2.31", "--json"])
+    assert rc == 0
+    payload = json.loads(buf.getvalue())
+    assert payload["ok"] is True
+    assert payload["steps_count"] == len(payload["steps"])
+    assert payload["chunks_used"] >= 1
+    assert payload["nodes"] > 0

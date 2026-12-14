@@ -96,40 +96,26 @@ the stale handle: that is exactly what a use-after-free does.
 
 ## Ejemplo real
 
-Salida real de `heapcraft plan --target overlap --glibc 2.31 --explain` (salida
-de la terminal, no inventada):
+Salida real de `heapcraft plan --target overlap --glibc 2.31 --depth 2 --json`
+(cuando no hay plan, el JSON explica por qué):
 
 ```sh
-$ python -m heapcraft.cli plan --target overlap --glibc 2.31 --explain
- 1. a = malloc(0x48)        -> 0x555555001000
- 2. free(a)  (0x555555001000) -> tcache
- 3. edit(a, 0, "")  clear the tcache key at 0x555555001000
- 4. b = malloc(0x48)        -> 0x555555001000
- 5. free(a)  (0x555555001000) -> tcache
- 6. c = malloc(0x48)        -> 0x555555001000
+$ python -m heapcraft.cli plan --target overlap --glibc 2.31 --depth 2 --json
 {
-  "profile": "2.31",
-  "top": "0x555555001050",
-  "tcache": {},
-  "fastbins": {},
-  "unsorted": [],
-  "live": [
-    {
-      "id": 1,
-      "addr": "0x555555001000",
-      "size": "0x50"
-    },
-    {
-      "id": 2,
-      "addr": "0x555555001000",
-      "size": "0x50"
-    }
-  ]
+  "schema_version": 1,
+  "ok": false,
+  "goal": "overlap",
+  "glibc": "2.31",
+  "size": "0x48",
+  "max_depth": 2,
+  "max_chunks": 4,
+  "reason": "no plan within max_depth=2, max_nodes=60000, max_chunks=4"
 }
 ```
 
-`b` y `c` apuntan a la misma dirección. El plan también funciona cuando el paso
-5 libera el handle antiguo: eso es exactamente lo que hace un use-after-free.
+Con más profundidad, el plan incluye metadatos (`ok`, `steps_count`,
+`chunks_used`, `nodes`, `max_depth`, `max_chunks`) y la fuente de cada
+asignación (`source` en `heap.live`).
 
 Y `--json` para el objetivo poison con safe-linking:
 

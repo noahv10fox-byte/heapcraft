@@ -152,6 +152,30 @@ def plan(
     system_glibc: str | None = None,
 ) -> Plan | None:
     """Find the shortest plan, or None. Raises ValueError for unknown goals."""
+    result, _reason = plan_with_reason(
+        profile=profile,
+        goal=goal,
+        size=size,
+        max_depth=max_depth,
+        target=target,
+        max_nodes=max_nodes,
+        max_chunks=max_chunks,
+        system_glibc=system_glibc,
+    )
+    return result
+
+
+def plan_with_reason(
+    profile: Profile | str = PROFILES["2.31"],
+    goal: str = "overlap",
+    size: int = 0x48,
+    max_depth: int = 7,
+    target: int = 0x7F0000002000,
+    max_nodes: int = MAX_NODES,
+    max_chunks: int = 4,
+    system_glibc: str | None = None,
+) -> tuple[Plan | None, str]:
+    """Find the shortest plan, or (None, reason). Raises ValueError for bad input."""
     if isinstance(profile, str):
         if profile not in PROFILES:
             raise ValueError(
@@ -231,8 +255,14 @@ def plan(
         raise ValueError(f"unknown goal {goal!r}; choose from {', '.join(GOALS)}")
     if size < 1:
         raise ValueError("size must be positive")
+    if size > 0x100000:
+        raise ValueError(
+            "size must be <= 0x100000 (this model does not handle very large requests)"
+        )
     if max_depth < 1:
         raise ValueError("max_depth must be at least 1")
+    if max_chunks < 1:
+        raise ValueError("max_chunks must be at least 1")
 
     start = Heap(profile)
     start.signature()
@@ -246,7 +276,7 @@ def plan(
         for step in _candidates(heap, size, max_chunks):
             nodes += 1
             if nodes > max_nodes:
-                return None
+                return None, f"node limit reached ({max_nodes}) before finding a plan"
             new_heap = copy.deepcopy(heap)
             try:
                 _apply(new_heap, step, target)
@@ -255,10 +285,13 @@ def plan(
             new_steps = [*steps, step]
             if _reaches(goal, new_heap, target):
                 leak_info = new_heap.unsorted_leaks() if goal == "leak" else []
-                return Plan(goal, profile, new_steps, new_heap, nodes, target, leak_info)
+                return Plan(goal, profile, new_steps, new_heap, nodes, target, leak_info), "ok"
             signature = new_heap.signature()
             if signature in seen:
                 continue
             seen.add(signature)
             queue.append((new_heap, new_steps))
-    return None
+    return (
+        None,
+        f"no plan within max_depth={max_depth}, max_nodes={max_nodes}, max_chunks={max_chunks}",
+    )

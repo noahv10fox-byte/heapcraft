@@ -8,7 +8,7 @@ import sys
 
 from . import __version__
 from .allocator import PROFILES
-from .planner import GOALS, plan
+from .planner import GOALS, plan_with_reason
 
 _EPILOG = (
     "This tool changes nothing: it models the glibc heap in memory and prints a\n"
@@ -87,12 +87,60 @@ def _plan(args) -> int:
         print("heapcraft: --depth must be between 1 and 12", file=sys.stderr)
         return 2
 
-    result = plan(args.glibc, args.target, size, args.depth, target, max_chunks=args.max_chunks)
-    if result is None:
-        print(
-            f"heapcraft: no plan for {args.target} within {args.depth} steps on glibc {args.glibc}",
-            file=sys.stderr,
+    try:
+        result, reason = plan_with_reason(
+            profile=args.glibc,
+            goal=args.target,
+            size=size,
+            max_depth=args.depth,
+            target=target,
+            max_chunks=args.max_chunks,
         )
+    except ValueError as exc:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "ok": False,
+                        "goal": args.target,
+                        "glibc": args.glibc,
+                        "size": f"0x{size:x}",
+                        "max_depth": args.depth,
+                        "max_chunks": args.max_chunks,
+                        "reason": str(exc),
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(
+                f"heapcraft: no plan for {args.target} within {args.depth} steps on glibc {args.glibc}: {exc}",
+                file=sys.stderr,
+            )
+        return 1
+    if result is None:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "ok": False,
+                        "goal": args.target,
+                        "glibc": args.glibc,
+                        "size": f"0x{size:x}",
+                        "max_depth": args.depth,
+                        "max_chunks": args.max_chunks,
+                        "reason": reason,
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(
+                f"heapcraft: no plan for {args.target} within {args.depth} steps on glibc {args.glibc}: {reason}",
+                file=sys.stderr,
+            )
         return 1
 
     if args.json:
@@ -110,6 +158,7 @@ def _plan(args) -> int:
         warnings: list[str] = []
         payload = {
             "schema_version": 1,
+            "ok": True,
             "goal": result.goal,
             "glibc": result.profile.version,
             "profiles": {
@@ -129,7 +178,11 @@ def _plan(args) -> int:
                 {"kind": step.kind, "arg": step.arg, "variant": step.variant}
                 for step in result.steps
             ],
+            "steps_count": len(result.steps),
+            "chunks_used": sum(1 for step in result.steps if step.kind == "alloc"),
             "nodes": result.nodes,
+            "max_depth": args.depth,
+            "max_chunks": args.max_chunks,
             "target": f"0x{result.target:x}",
             "heap": result.heap.snapshot() if result.heap else None,
         }

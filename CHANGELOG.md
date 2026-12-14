@@ -70,6 +70,19 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.7.0] - 2026-12-14
+
+### Added
+- `plan_with_reason(profile, goal, ...)` returns `(Plan | None, reason)` so callers
+  know why no plan was found (depth, node limit or chunk limit).
+- `heapcraft plan --json` now carries `ok`, `steps_count`, `chunks_used`,
+  `nodes`, `max_depth`, `max_chunks` and `reason` (on failure). `schema_version`
+  stays `1`.
+- Validation of `size` (must be <= 0x100000) and `max_chunks` (>= 1).
+
+### Changed
+- `plan()` keeps returning `Plan | None` for backward compatibility.
+
 ## [0.6.0] - 2026-12-14
 
 ### Added
