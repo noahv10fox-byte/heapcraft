@@ -21,11 +21,11 @@ addresses and the exact bytes for the poisoned link.
 
 ```sh
 $ heapcraft plan --target poison --glibc 2.35 --size 0x48
- 1. a = malloc(0x48)        -> 0x555555001000
+ 1. a = malloc(0x48)        -> 0x555555001000 (top)
  2. free(a)  (0x555555001000) -> tcache
  3. edit(a, 0, 0x7f0555557001)  fd -> 0x7f0000002000
- 4. b = malloc(0x48)        -> 0x555555001000
- 5. c = malloc(0x48)        -> 0x7f0000002000
+ 4. b = malloc(0x48)        -> 0x555555001000 (tcache)
+ 5. c = malloc(0x48)        -> 0x7f0000002000 (tcache)
 ```
 
 ---
@@ -136,6 +136,7 @@ Y `--json` para el objetivo poison con safe-linking:
 ```sh
 $ python -m heapcraft.cli plan --target poison --glibc 2.35 --target-addr 0x7f0000002000 --json
 {
+  "schema_version": 1,
   "goal": "poison",
   "glibc": "2.35",
   "profiles": {
@@ -218,12 +219,14 @@ $ python -m heapcraft.cli plan --target poison --glibc 2.35 --target-addr 0x7f00
       {
         "id": 1,
         "addr": "0x555555001000",
-        "size": "0x50"
+        "size": "0x50",
+        "source": "top"
       },
       {
         "id": 2,
         "addr": "0x7f0000002000",
-        "size": "0x50"
+        "size": "0x50",
+        "source": "tcache"
       }
     ]
   }
@@ -234,6 +237,12 @@ La sección `profiles` lista cada versión de glibc con sus campos clave.
 `requirements` describe qué necesita el objetivo. `warnings` está vacío cuando
 no hay advertencias (p.ej. cuando la versión del sistema está dentro del rango
 verificado del perfil).
+
+`schema_version` (ahora `1`) identifica el formato del JSON; campos nuevos se
+añaden sin romper consumidores antiguos. Cada entrada de `live` incluye
+`source` con el bin del que salió la asignación: `tcache`, `fastbin`,
+`smallbin`, `unsorted` o `top`. Útil para comprobar que un `malloc` viene del
+bin esperado antes de envenenar un enlace.
 
 ---
 

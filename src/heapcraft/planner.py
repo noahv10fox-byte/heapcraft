@@ -47,7 +47,7 @@ class Plan:
                 rid = heap.malloc(step.arg)
                 out.append(
                     f"{index:2}. {_name(rid)} = malloc(0x{step.arg:x})"
-                    f"        -> 0x{heap.by_rid[rid].addr:x}"
+                    f"        -> 0x{heap.by_rid[rid].addr:x} ({heap.by_rid[rid].source})"
                 )
             elif step.kind == "free":
                 chunk = heap.by_rid[step.arg]

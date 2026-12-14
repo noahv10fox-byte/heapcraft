@@ -109,6 +109,7 @@ def _plan(args) -> int:
         # Collect warnings from stderr capture
         warnings: list[str] = []
         payload = {
+            "schema_version": 1,
             "goal": result.goal,
             "glibc": result.profile.version,
             "profiles": {
@@ -163,15 +164,18 @@ def _profiles(args) -> int:
         print(
             json.dumps(
                 {
-                    name: {
-                        "version": profile.version,
-                        "tcache_count": profile.tcache_count,
-                        "tcache_max": profile.tcache_max,
-                        "fast_max": profile.fast_max,
-                        "key_check": profile.key_check,
-                        "safe_linking": profile.safe_linking,
-                    }
-                    for name, profile in sorted(PROFILES.items())
+                    "schema_version": 1,
+                    "profiles": {
+                        name: {
+                            "version": profile.version,
+                            "tcache_count": profile.tcache_count,
+                            "tcache_max": profile.tcache_max,
+                            "fast_max": profile.fast_max,
+                            "key_check": profile.key_check,
+                            "safe_linking": profile.safe_linking,
+                        }
+                        for name, profile in sorted(PROFILES.items())
+                    },
                 },
                 indent=2,
             )

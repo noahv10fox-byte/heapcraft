@@ -233,3 +233,82 @@ def test_edit_negative_offset_raises():
 
     with pytest.raises(HeapError):
         h.edit(a, b"x", offset=-1)
+
+
+def test_malloc_source_reports_tcache_after_free():
+    from heapcraft.allocator import PROFILES, Heap
+
+    h = Heap(PROFILES["2.31"])
+    a = h.malloc(0x48)
+    h.free(a)
+    b = h.malloc(0x48)
+    assert h.by_rid[b].source == "tcache"
+
+
+def test_malloc_source_reports_top_for_first_alloc():
+    from heapcraft.allocator import Heap
+
+    h = Heap()
+    a = h.malloc(0x48)
+    assert h.by_rid[a].source == "top"
+
+
+def test_malloc_source_reports_unsorted_for_large_chunk():
+    from heapcraft.allocator import Heap
+
+    h = Heap()
+    a = h.malloc(0x500)
+    h.free(a)
+    b = h.malloc(0x500)
+    assert h.by_rid[b].source == "unsorted"
+
+
+def test_snapshot_includes_source():
+    from heapcraft.allocator import Heap
+
+    h = Heap()
+    h.malloc(0x48)
+    snap = h.snapshot()
+    assert snap["live"][0]["source"] == "top"
+
+
+def test_chunk_size_limit_sizes():
+    import pytest
+
+    from heapcraft.allocator import HeapError, chunk_size
+
+    assert chunk_size(1) == 0x20
+    assert chunk_size(0x408) >= 0x410
+    with pytest.raises(HeapError):
+        chunk_size(0)
+
+
+def test_edit_value_larger_than_chunk_extends_user_area():
+    from heapcraft.allocator import Heap
+
+    h = Heap()
+    a = h.malloc(0x8)
+    h.free(a)
+    h.edit(a, b"\x41" * 0x40, 0)
+    assert len(h.by_rid[a].user) >= 0x40
+
+
+def test_single_chunk_arena_top_allocation():
+    from heapcraft.allocator import Heap
+
+    h = Heap()
+    a = h.malloc(0x100)
+    assert h.by_rid[a].source == "top"
+    assert h.top > h.base
+
+
+def test_alloc_after_chunk_already_in_bin():
+    from heapcraft.allocator import PROFILES, Heap
+
+    h = Heap(PROFILES["2.31"])
+    a = h.malloc(0x48)
+    h.free(a)
+    # chunk 'a' is now in tcache; allocating same size reuses it
+    b = h.malloc(0x48)
+    assert h.by_rid[b].addr == h.by_rid[a].addr
+    assert h.by_rid[b].source == "tcache"

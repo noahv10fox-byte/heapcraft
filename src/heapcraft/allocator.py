@@ -138,6 +138,7 @@ class Chunk:
     where: str = "user"  # user, tcache, fastbin, unsorted, small, outside
     rid: int = -1
     prev_inuse: bool = True
+    source: str = "top"  # tcache, fastbin, smallbin, unsorted, top
 
     @property
     def user_size(self) -> int:
@@ -272,17 +273,25 @@ class Heap:
         if size > 0x100000:
             raise HeapError("this model does not handle very large requests")
         nb = chunk_size(size)
-        chunk = (
-            self._take_tcache(nb)
-            or self._take_fastbin(nb)
-            or self._take_small(nb)
-            or self._take_unsorted(nb)
-            or self._take_top(nb)
-        )
+        chunk = self._take_tcache(nb)
+        source = "tcache"
+        if chunk is None:
+            chunk = self._take_fastbin(nb)
+            source = "fastbin"
+        if chunk is None:
+            chunk = self._take_small(nb)
+            source = "smallbin"
+        if chunk is None:
+            chunk = self._take_unsorted(nb)
+            source = "unsorted"
+        if chunk is None:
+            chunk = self._take_top(nb)
+            source = "top"
         rid = self.next_rid
         self.next_rid += 1
         chunk.in_use = True
         chunk.where = "user"
+        chunk.source = source
         chunk.rid = rid
         self.by_rid[rid] = chunk
         self.live_rids.add(rid)
@@ -401,6 +410,7 @@ class Heap:
                     "id": rid,
                     "addr": f"0x{self.by_rid[rid].addr:x}",
                     "size": f"0x{self.by_rid[rid].size:x}",
+                    "source": self.by_rid[rid].source,
                 }
                 for rid in sorted(self.live_rids)
             ],

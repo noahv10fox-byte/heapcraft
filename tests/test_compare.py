@@ -150,3 +150,212 @@ def test_compare_with_model_with_errors():
     }
     problems = compare_with_model(report)
     assert len(problems) > 0
+
+
+def test_boundary_no_error():
+    report = {"boundary": {"sizes": {}}, "tcache": {"key_is_zero": True}}
+    problems = []
+    profile = profile_for("2.31")
+    from heapcraft.compare import _boundary
+
+    _boundary(report, profile, problems)
+    assert problems == []
+
+
+def test_boundary_mismatch():
+    report = {
+        "boundary": {"sizes": {"0x50": {"chunk": 0x60, "in_tcache": False}}},
+        "tcache": {"key_is_zero": False},
+    }
+    problems = []
+    profile = Profile("2.31", tcache_max=0x410)
+    from heapcraft.compare import _boundary
+
+    _boundary(report, profile, problems)
+    # chunk 0x60 <= 0x410 so expected True, mismatch -> problem
+    assert len(problems) == 1
+
+
+def test_safe_linking_no_error():
+    from heapcraft.allocator import Heap
+    from heapcraft.compare import _safe_linking
+
+    heap = Heap(profile_for("2.35"))
+    entry = {
+        "first": 0x555555001000,
+        "second": 0x555555001010,
+        "stored": heap.link_value(0x555555001010, 0x555555001000),
+        "encoded": True,
+        "plain": False,
+    }
+    report = {"safe_linking": entry}
+    problems = []
+    _safe_linking(report, profile_for("2.35"), problems)
+    assert problems == []
+
+
+def test_safe_linking_error():
+    from heapcraft.compare import _safe_linking
+
+    report = {"safe_linking": {"error": "boom"}}
+    problems = []
+    _safe_linking(report, profile_for("2.35"), problems)
+    assert len(problems) == 1
+
+
+def test_unsorted_no_error():
+    from heapcraft.compare import _unsorted
+
+    report = {"unsorted": {"bk_outside_heap": True}}
+    problems = []
+    _unsorted(report, profile_for("2.31"), problems)
+    assert problems == []
+
+
+def test_unsorted_error():
+    from heapcraft.compare import _unsorted
+
+    report = {"unsorted": {"error": "x"}}
+    problems = []
+    _unsorted(report, profile_for("2.31"), problems)
+    assert len(problems) == 1
+
+
+def test_split_no_error():
+    from heapcraft.compare import _split
+
+    report = {"split": {"error": None} if False else {"same": False}}
+    problems = []
+    _split(report, profile_for("2.31"), problems)
+    assert problems == []
+
+
+def test_split_error():
+    from heapcraft.compare import _split
+
+    report = {"split": {"error": "x"}}
+    problems = []
+    _split(report, profile_for("2.31"), problems)
+    assert len(problems) == 1
+
+
+def test_double_free_matches():
+    from heapcraft.compare import _double_free
+
+    report = {"double_free": {"aborted": True}}
+    problems = []
+    _double_free(report, Profile("2.31", key_check=True), problems)
+    assert problems == []
+
+
+def test_double_free_mismatch():
+    from heapcraft.compare import _double_free
+
+    report = {"double_free": {"aborted": False}}
+    problems = []
+    _double_free(report, Profile("2.31", key_check=True), problems)
+    assert len(problems) == 1
+
+
+def test_double_free_error():
+    from heapcraft.compare import _double_free
+
+    report = {"double_free": {"error": "x"}}
+    problems = []
+    _double_free(report, profile_for("2.31"), problems)
+    assert len(problems) == 1
+
+
+def test_reuse_matches():
+    from heapcraft.compare import _reuse
+
+    report = {"reuse": {"reused": True}}
+    problems = []
+    _reuse(report, profile_for("2.31"), problems)
+    assert problems == []
+
+
+def test_reuse_no_reuse():
+    from heapcraft.compare import _reuse
+
+    report = {"reuse": {"reused": False}}
+    problems = []
+    _reuse(report, profile_for("2.31"), problems)
+    assert len(problems) == 1
+
+
+def test_reuse_missing():
+    from heapcraft.compare import _reuse
+
+    report = {}
+    problems = []
+    _reuse(report, profile_for("2.31"), problems)
+    assert len(problems) == 1
+
+
+def test_reuse_error():
+    from heapcraft.compare import _reuse
+
+    report = {"reuse": {"error": "x"}}
+    problems = []
+    _reuse(report, profile_for("2.31"), problems)
+    assert len(problems) == 1
+
+
+def test_overflow_no_error():
+    from heapcraft.compare import _overflow
+
+    report = {"overflow": {"bin_links": False}}
+    problems = []
+    _overflow(report, Profile("2.31", fastbins=True), problems)
+    # entry bin_links == profile.fastbins? False == True False -> no problem
+    assert problems == []
+
+
+def test_overflow_mismatch():
+    from heapcraft.compare import _overflow
+
+    report = {"overflow": {"bin_links": False}}
+    problems = []
+    _overflow(report, Profile("2.31", fastbins=False), problems)
+    assert len(problems) == 1
+
+
+def test_tcache_error():
+    from heapcraft.compare import _tcache
+
+    report = {"tcache": {"error": "x"}}
+    problems = []
+    _tcache(report, profile_for("2.31"), problems)
+    assert len(problems) == 1
+
+
+def test_sizes_chunk_too_small():
+    from heapcraft.compare import _sizes
+
+    report = {"sizes": {"0x50": {"chunk": 0x50}}}
+    problems = []
+    _sizes(report, profile_for("2.31"), problems)
+    assert len(problems) >= 1
+
+
+def test_compare_with_model_empty():
+    from heapcraft.compare import compare_with_model
+
+    # minimal report with all required keys
+    report = {
+        "sizes": {},
+        "tcache": {},
+        "limit": {"limit": 7, "message": ""},
+        "overflow": {"bin_links": False},
+        "boundary": {"sizes": {}},
+        "safe_linking": {"first": 1, "second": 2, "stored": 0, "encoded": False, "plain": False},
+        "unsorted": {"bk_outside_heap": True},
+        "split": {},
+        "double_free": {"aborted": True},
+        "reuse": {"reused": True},
+    }
+    profile = profile_for("2.31")
+    problems = compare_with_model(report, profile)
+    # some problems expected but no crash
+    assert isinstance(problems, list)

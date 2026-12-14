@@ -70,6 +70,20 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.6.0] - 2026-12-14
+
+### Added
+
+- Each `malloc` in a plan now reports which bin it came from (`top`, `tcache`,
+  `fastbin`, `smallbin`, `unsorted`) in the text plan line and in the JSON
+  `heap.live[].source` field.
+- JSON output now carries `schema_version: 1` (plan and profiles), so consumers
+  can detect the format. New fields are added without breaking old ones.
+
+### Changed
+
+- Coverage threshold remains 85% in CI; local check uses 90%.
+
 ## [0.5.1] - 2026-12-13
 
 ### Changed

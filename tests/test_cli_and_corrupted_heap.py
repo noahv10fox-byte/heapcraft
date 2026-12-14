@@ -225,3 +225,20 @@ def test_cli_quiet():
     from heapcraft.cli import main
 
     assert main(["plan", "-q", "--size", "0x500"]) == 0
+
+
+def test_cli_plan_json_has_schema_version_and_source():
+    payload = plan_json("--size", "0x48")
+    assert payload["schema_version"] == 1
+    assert payload["heap"]["live"][0]["source"] in {
+        "tcache",
+        "fastbin",
+        "smallbin",
+        "unsorted",
+        "top",
+    }
+
+
+def test_cli_profiles_json_has_schema_version():
+    payload = json.loads(run_cli("profiles", "--json").stdout)
+    assert payload["schema_version"] == 1
