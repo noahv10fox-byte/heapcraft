@@ -152,6 +152,24 @@ Limits: small bins only receive chunks during an unsorted scan; a chunk that
 fits exactly is consumed, not sorted. Consolidation with a free neighbour is
 not modelled backwards.
 
+## Overlapping chunks
+
+`snapshot()` now includes `overlaps`: pairs of live chunks whose memory ranges
+overlap, with the number of overlapping bytes. Useful to confirm a primitive
+actually produced an overlap. `overlaps()` returns the same list.
+
+```json
+{
+  "overlaps": [
+    {"a": 0, "b": 1, "a_addr": "0x555555001000", "b_addr": "0x555555001020", "bytes": 16}
+  ]
+}
+```
+
+Limits: only chunks tracked in `live_rids` are considered. The model does not
+detect partial overlaps caused by out-of-bounds writes beyond the recorded
+chunk size.
+
 ## Ejemplo real
 
 Salida real de `heapcraft plan --target overlap --glibc 2.31 --depth 2 --json`

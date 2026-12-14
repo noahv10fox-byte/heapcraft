@@ -70,6 +70,13 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.11.0] - 2026-12-14
+
+### Added
+- `snapshot()` now includes `overlaps`: pairs of live chunks whose memory
+  ranges overlap, with the number of overlapping bytes. `overlaps()`
+  returns the same list.
+
 ## [0.10.0] - 2026-12-14
 
 ### Added

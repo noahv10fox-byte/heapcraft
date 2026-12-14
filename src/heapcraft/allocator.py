@@ -251,6 +251,29 @@ class Heap:
             return None
         return self._at(bin_.pop(0), nb)
 
+    def overlaps(self) -> list[dict[str, object]]:
+        """Return pairs of live chunks whose memory ranges overlap."""
+        live = sorted(
+            (self.by_rid[rid] for rid in self.live_rids if rid in self.by_rid),
+            key=lambda c: c.addr,
+        )
+        out: list[dict[str, object]] = []
+        for i, a in enumerate(live):
+            a_end = a.addr + a.size
+            for b in live[i + 1 :]:
+                if b.addr >= a_end:
+                    break
+                out.append(
+                    {
+                        "a": a.rid,
+                        "b": b.rid,
+                        "a_addr": f"0x{a.addr:x}",
+                        "b_addr": f"0x{b.addr:x}",
+                        "bytes": a_end - b.addr,
+                    }
+                )
+        return out
+
     def _take_unsorted(self, nb: int) -> Chunk | None:
         """Scan the unsorted bin from the most recently freed chunk.
 
@@ -468,6 +491,7 @@ class Heap:
                 for size, addrs in sorted(self.small.items())
                 if addrs
             },
+            "overlaps": self.overlaps(),
             "live": [
                 {
                     "id": rid,
