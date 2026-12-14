@@ -70,6 +70,15 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.9.0] - 2026-12-14
+
+### Added
+- `snapshot()` and the JSON report now include `fastbin_chains`: the full
+  list of chunk addresses in each fastbin, head first (LIFO). The old
+  `fastbins` field (head only) stays for compatibility. `fastbin_chain(size)`
+  exposes the same traversal, normalising request/chunk sizes and stopping on
+  a corrupted cycle.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added

@@ -112,6 +112,27 @@ before a free (a full tcache sends the next free to fastbin/unsorted).
 The old `tcache` field stays the same for compatibility. `schema_version`
 is `1`.
 
+## Fastbin chains
+
+`snapshot()` and the JSON report now also include `fastbin_chains`: the full
+list of chunk addresses in each fastbin, head first (LIFO order). The old
+`fastbins` field (head only) stays for compatibility. Useful when the tcache
+is full and the next free lands in a fastbin, to see every chunk that could
+be reused.
+
+```json
+{
+  "fastbins": { "0x30": "0x555555001160" },
+  "fastbin_chains": {
+    "0x30": ["0x555555001160", "0x555555001130"]
+  }
+}
+```
+
+Limits: fastbins have no fixed capacity in glibc, so there is no `space_left`
+for them. On profiles without fastbins the chain is always empty. A corrupted
+`fd` stops the traversal instead of looping.
+
 ## Ejemplo real
 
 Salida real de `heapcraft plan --target overlap --glibc 2.31 --depth 2 --json`

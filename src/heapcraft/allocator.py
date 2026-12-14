@@ -218,6 +218,33 @@ class Heap:
         self.fast[nb] = u64(bytes(chunk.user[0:8])) or None  # chunk.user is a bytearray
         return chunk
 
+    def fastbin_chain(self, size: int) -> list[int]:
+        """Return the addresses in the fastbin for `size`, head first (LIFO).
+
+        `size` may be a request size or a chunk size; it is normalised.
+        """
+        if size in self.fast:
+            nb = size
+        else:
+            try:
+                nb = chunk_size(size)
+            except HeapError:
+                return []
+        if not self.profile.fastbins or nb > self.profile.fast_max:
+            return []
+        out: list[int] = []
+        seen: set[int] = set()
+        cur = self.fast.get(nb)
+        while cur:
+            if cur in seen:
+                break
+            seen.add(cur)
+            out.append(cur)
+            chunk = self._at(cur, nb)
+            nxt = u64(bytes(chunk.user[0:8]))
+            cur = nxt or None
+        return out
+
     def _take_small(self, nb: int) -> Chunk | None:
         bin_ = self.small.get(nb)
         if not bin_:
@@ -418,6 +445,11 @@ class Heap:
             "tcache_state": tcache_state,
             "fastbins": {
                 f"0x{size:x}": f"0x{head:x}" for size, head in sorted(self.fast.items()) if head
+            },
+            "fastbin_chains": {
+                f"0x{size:x}": [f"0x{addr:x}" for addr in self.fastbin_chain(size)]
+                for size in sorted(self.fast)
+                if self.fast.get(size)
             },
             "unsorted": [f"0x{addr:x}" for addr in self.unsorted],
             "live": [
