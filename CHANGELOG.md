@@ -70,6 +70,13 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.13.0] - 2026-12-14
+
+### Added
+- `snapshot()` now includes `chunks`: every tracked chunk with address, size,
+  location (user, tcache, fastbin, unsorted, small, top) and in-use flag.
+- `Heap.chunk_info(addr)` returns metadata for one chunk.
+
 ## [0.12.0] - 2026-12-14
 
 ### Added

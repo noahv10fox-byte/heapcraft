@@ -152,6 +152,24 @@ Limits: small bins only receive chunks during an unsorted scan; a chunk that
 fits exactly is consumed, not sorted. Consolidation with a free neighbour is
 not modelled backwards.
 
+## Chunk inspection
+
+`snapshot()` now includes `chunks`: every chunk the heap tracks, with its
+address, size, location (user, tcache, fastbin, unsorted, small, top) and
+whether it is still in use. `chunk_info(addr)` returns the same data for one
+chunk.
+
+```json
+{
+  "chunks": [
+    {"addr": "0x555555001000", "size": 80, "where": "user", "in_use": true, "rid": 0}
+  ]
+}
+```
+
+Limits: chunks created by the bins (modelled chunks) are included. The model
+does not track chunks that were never allocated or freed into an unknown bin.
+
 ## Top chunk size
 
 `snapshot()` now includes `top_size`: the number of bytes left in the top

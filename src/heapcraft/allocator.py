@@ -253,6 +253,19 @@ class Heap:
             return None
         return self._at(bin_.pop(0), nb)
 
+    def chunk_info(self, addr: int) -> dict | None:
+        """Return metadata for the chunk at `addr`, or None if unknown."""
+        chunk = self.chunks.get(addr)
+        if chunk is None:
+            return None
+        return {
+            "addr": f"0x{chunk.addr:x}",
+            "size": chunk.size,
+            "where": chunk.where,
+            "in_use": chunk.in_use,
+            "rid": chunk.rid,
+        }
+
     def overlaps(self) -> list[dict[str, object]]:
         """Return pairs of live chunks whose memory ranges overlap."""
         live = sorted(
@@ -496,6 +509,16 @@ class Heap:
                 if addrs
             },
             "overlaps": self.overlaps(),
+            "chunks": [
+                {
+                    "addr": f"0x{c.addr:x}",
+                    "size": c.size,
+                    "where": c.where,
+                    "in_use": c.in_use,
+                    "rid": c.rid,
+                }
+                for c in sorted(self.chunks.values(), key=lambda x: x.addr)
+            ],
             "live": [
                 {
                     "id": rid,
