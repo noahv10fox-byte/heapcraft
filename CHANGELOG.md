@@ -70,6 +70,13 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.10.0] - 2026-12-14
+
+### Added
+- `snapshot()` now includes `small`: chunks sorted into small bins during an
+  unsorted-bin scan, keyed by chunk size (FIFO). `smallbin_chain(size)`
+  exposes the same list.
+
 ## [0.9.0] - 2026-12-14
 
 ### Added

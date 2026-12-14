@@ -133,6 +133,25 @@ Limits: fastbins have no fixed capacity in glibc, so there is no `space_left`
 for them. On profiles without fastbins the chain is always empty. A corrupted
 `fd` stops the traversal instead of looping.
 
+## Small bins
+
+`snapshot()` now also includes `small`: the chunks sorted into small bins during
+an unsorted-bin scan, keyed by chunk size (FIFO order). Useful for unlink-style
+primitives. The list is empty until an unsorted chunk that does not fit is
+sorted. `smallbin_chain(size)` exposes the same list.
+
+```json
+{
+  "small": {
+    "0x110": ["0x555555001000"]
+  }
+}
+```
+
+Limits: small bins only receive chunks during an unsorted scan; a chunk that
+fits exactly is consumed, not sorted. Consolidation with a free neighbour is
+not modelled backwards.
+
 ## Ejemplo real
 
 Salida real de `heapcraft plan --target overlap --glibc 2.31 --depth 2 --json`

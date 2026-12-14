@@ -418,6 +418,17 @@ class Heap:
         """The chunks the program still holds a pointer to."""
         return [self.by_rid[rid] for rid in sorted(self.live_rids)]
 
+    def smallbin_chain(self, size: int) -> list[int]:
+        """Return the addresses in the small bin for `size` (FIFO order)."""
+        if size in self.small:
+            nb = size
+        else:
+            try:
+                nb = chunk_size(size)
+            except HeapError:
+                return []
+        return list(self.small.get(nb, []))
+
     def snapshot(self) -> dict:
         profile = self.profile
         tcache = {
@@ -452,6 +463,11 @@ class Heap:
                 if self.fast.get(size)
             },
             "unsorted": [f"0x{addr:x}" for addr in self.unsorted],
+            "small": {
+                f"0x{size:x}": [f"0x{addr:x}" for addr in addrs]
+                for size, addrs in sorted(self.small.items())
+                if addrs
+            },
             "live": [
                 {
                     "id": rid,
