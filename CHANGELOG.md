@@ -70,6 +70,12 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.17.0] - 2026-12-15
+
+### Added
+- `unsorted_bin()` lists chunks in the unsorted bin in bin order. `snapshot()`
+  includes the list as `unsorted_bin`. `schema_version` stays 1.
+
 ## [0.16.0] - 2026-12-14
 
 ### Added

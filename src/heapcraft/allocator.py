@@ -546,6 +546,16 @@ class Heap:
             )
         return out
 
+    def unsorted_bin(self) -> list[dict[str, int | str]]:
+        """Return chunks in the unsorted bin, in bin order."""
+        out: list[dict[str, int | str]] = []
+        for addr in self.unsorted:
+            chunk = self.chunks.get(addr)
+            if chunk is None:
+                continue
+            out.append({"addr": f"0x{chunk.addr:x}", "size": chunk.size})
+        return out
+
     # -- inspection --------------------------------------------------------
 
     def live(self) -> list[Chunk]:
@@ -598,6 +608,7 @@ class Heap:
                 if self.fast.get(size)
             },
             "unsorted": [f"0x{addr:x}" for addr in self.unsorted],
+            "unsorted_bin": self.unsorted_bin(),
             "small": {
                 f"0x{size:x}": [f"0x{addr:x}" for addr in addrs]
                 for size, addrs in sorted(self.small.items())

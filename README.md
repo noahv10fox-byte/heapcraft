@@ -152,6 +152,28 @@ Limits: small bins only receive chunks during an unsorted scan; a chunk that
 fits exactly is consumed, not sorted. Consolidation with a free neighbour is
 not modelled backwards.
 
+## Unsorted bin
+
+`unsorted_bin()` lists chunks in the unsorted bin in bin order. `snapshot()`
+also includes this list as `unsorted_bin`.
+
+```python
+from heapcraft.allocator import Heap, PROFILES
+
+h = Heap(PROFILES["2.31"])
+a = h.malloc(0x500)
+guard = h.malloc(0x20)
+b = h.malloc(0x500)
+h.malloc(0x20)
+h.free(a)
+h.free(b)
+print(h.unsorted_bin())
+# [{'addr': '0x555555001000', 'size': 1296}, {'addr': '0x555555001540', 'size': 1296}]
+```
+
+Limit: this shows address and size only. It does not show fd/bk pointers
+(use `unsorted_leaks()` for that).
+
 ## Backward consolidation
 
 When a chunk goes to the unsorted bin, the model merges it with free neighbours
