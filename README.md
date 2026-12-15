@@ -152,6 +152,27 @@ Limits: small bins only receive chunks during an unsorted scan; a chunk that
 fits exactly is consumed, not sorted. Consolidation with a free neighbour is
 not modelled backwards.
 
+## Calloc
+
+`calloc(count, size)` allocates and clears memory. Like glibc, it skips tcache
+and takes a chunk from fastbin, small bin, unsorted or top.
+
+```python
+from heapcraft.allocator import Heap, PROFILES
+
+h = Heap(PROFILES["2.31"])
+a = h.malloc(0x48)
+h.free(a)
+b = h.calloc(1, 0x48)
+print(h.by_rid[b].addr != h.by_rid[a].addr)
+print(h.tcache_count.get(0x50, 0))
+# True
+# 1
+```
+
+Limits: the model does not simulate the malloc_consolidate path that real
+glibc may trigger for large calloc requests.
+
 ## Realloc
 
 `realloc(rid, size)` resizes a live allocation. If the new size fits the same

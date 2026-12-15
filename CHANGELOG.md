@@ -70,6 +70,12 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.15.0] - 2026-12-14
+
+### Added
+- `Heap.calloc(count, size)`: allocate and clear memory. It skips tcache,
+  like glibc.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added

@@ -334,13 +334,14 @@ class Heap:
 
     # -- public API --------------------------------------------------------
 
-    def malloc(self, size: int) -> int:
-        """Allocate a chunk and return its request id."""
+    def _alloc(self, size: int, *, skip_tcache: bool = False) -> tuple[int, Chunk]:
         if size > 0x100000:
             raise HeapError("this model does not handle very large requests")
         nb = chunk_size(size)
-        chunk = self._take_tcache(nb)
+        chunk = None
         source = "tcache"
+        if not skip_tcache:
+            chunk = self._take_tcache(nb)
         if chunk is None:
             chunk = self._take_fastbin(nb)
             source = "fastbin"
@@ -361,7 +362,25 @@ class Heap:
         chunk.rid = rid
         self.by_rid[rid] = chunk
         self.live_rids.add(rid)
+        return rid, chunk
+
+    def malloc(self, size: int) -> int:
+        """Allocate a chunk and return its request id."""
+        rid, chunk = self._alloc(size)
         self.log.append(f"malloc(0x{size:x}) = 0x{chunk.addr:x}")
+        return rid
+
+    def calloc(self, count: int, size: int) -> int:
+        """Allocate and clear a chunk. Like glibc, this skips tcache."""
+        if count < 0 or size < 0:
+            raise HeapError("count and size must not be negative")
+        total = count * size
+        if total > 0x100000:
+            raise HeapError("this model does not handle very large requests")
+        rid, chunk = self._alloc(total, skip_tcache=True)
+        for i in range(len(chunk.user)):
+            chunk.user[i] = 0
+        self.log.append(f"calloc(0x{count:x}, 0x{size:x}) = 0x{chunk.addr:x}")
         return rid
 
     def free(self, rid: int) -> None:
