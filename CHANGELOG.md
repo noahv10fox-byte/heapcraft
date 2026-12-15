@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.18.0] - 2026-12-15
+
+### Added
+- `Heap.malloc_consolidate()` moves every fastbin chunk to the unsorted bin and
+  merges it with adjacent free chunks that are not in tcache. It returns the
+  addresses now in the unsorted bin. Tcache chunks and live neighbours are not
+  merged. `schema_version` stays 1.
+
 ## [v0.1.0] - 2026-12-10
 
 ### Added
