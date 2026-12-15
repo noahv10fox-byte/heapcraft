@@ -152,6 +152,26 @@ Limits: small bins only receive chunks during an unsorted scan; a chunk that
 fits exactly is consumed, not sorted. Consolidation with a free neighbour is
 not modelled backwards.
 
+## Realloc
+
+`realloc(rid, size)` resizes a live allocation. If the new size fits the same
+chunk, it stays in place. If the chunk is next to the top and there is room,
+it grows into the top. Otherwise the model allocates a new chunk, copies data,
+and frees the old one. `realloc(rid, 0)` frees the chunk.
+
+```python
+from heapcraft.allocator import Heap, PROFILES
+
+h = Heap(PROFILES["2.31"])
+r = h.malloc(0x48)
+r2 = h.realloc(r, 0x100)  # grows into top (only chunk)
+print(r2 == r, h.by_rid[r].size)
+# True 272
+```
+
+Limits: this is a small model. It does not split a chunk on shrink, and it does
+not merge with a free neighbour except the top case.
+
 ## Chunk inspection
 
 `snapshot()` now includes `chunks`: every chunk the heap tracks, with its

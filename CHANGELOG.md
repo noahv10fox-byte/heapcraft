@@ -70,6 +70,12 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.14.0] - 2026-12-14
+
+### Added
+- `Heap.realloc(rid, size)`: resize a live allocation (in place, grow into top,
+  or move). `realloc(rid, 0)` frees the chunk.
+
 ## [0.13.0] - 2026-12-14
 
 ### Added

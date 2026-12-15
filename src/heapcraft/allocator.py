@@ -416,6 +416,59 @@ class Heap:
         chunk.user.extend(neighbour.user)
         self.log.append(f"coalesce 0x{chunk.addr:x} + 0x{neighbour.addr:x}")
 
+    def realloc(self, rid: int, size: int) -> int | None:
+        """Resize an allocation.
+
+        This is a small model:
+        - if the new size needs the same chunk size, the chunk stays in place
+        - if the chunk is next to the top and there is room, it grows into the top
+        - otherwise it allocates a new chunk, copies data, and frees the old one
+        - size 0 frees the chunk and returns None
+        """
+        chunk = self.by_rid.get(rid)
+        if chunk is None:
+            raise HeapError(f"no allocation with id {rid}")
+        if rid not in self.live_rids:
+            raise HeapError(f"allocation {rid} is not live")
+        if size < 0:
+            raise HeapError("size must not be negative")
+        if size > 0x100000:
+            raise HeapError("this model does not handle very large requests")
+        if size == 0:
+            self.free(rid)
+            return None
+        old_size = chunk.size
+        nb = chunk_size(size)
+        if nb == old_size:
+            self.log.append(f"realloc({rid}, 0x{size:x}) in place 0x{chunk.addr:x}")
+            return rid
+        # grow into top when this chunk sits right before it
+        if nb > old_size and chunk.addr + old_size == self.top:
+            need = nb - old_size
+            if need <= self.top_size:
+                chunk.size = nb
+                chunk.user.extend(b"\x00" * (max(0, nb - BORROWED) - len(chunk.user)))
+                self.top = chunk.addr + nb
+                self.top_size -= need
+                self.log.append(f"realloc({rid}, 0x{size:x}) grow into top 0x{chunk.addr:x}")
+                return rid
+        # shrink in place (no split modelled, but keep the same chunk)
+        if nb < old_size:
+            self.log.append(f"realloc({rid}, 0x{size:x}) shrink in place 0x{chunk.addr:x}")
+            return rid
+        # move: malloc new, copy, free old
+        data = bytes(chunk.user[: max(0, old_size - BORROWED)])
+        new_rid = self.malloc(size)
+        new_chunk = self.by_rid[new_rid]
+        copy = data[: max(0, min(len(data), nb - BORROWED))]
+        new_chunk.user[: len(copy)] = copy
+        self.free(rid)
+        # keep old rid mapping? no: new allocation has new rid; report it
+        self.log.append(
+            f"realloc({rid}, 0x{size:x}) moved 0x{chunk.addr:x} -> 0x{new_chunk.addr:x} (new rid {new_rid})"
+        )
+        return new_rid
+
     def edit(self, rid: int, data: bytes, offset: int = 0) -> None:
         """Write into a chunk. Works on freed chunks, as a use-after-free does."""
         chunk = self.by_rid.get(rid)
