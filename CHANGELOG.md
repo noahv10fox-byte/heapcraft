@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.19.0] - 2026-12-15
+
+### Added
+- Fastbin links now use safe-linking on profiles with `safe_linking=True`
+  (glibc 2.32 and later, currently 2.35). Freed fastbin chunks store
+  `fd ^ (chunk_addr >> 12)`. `fastbin_chain()`, `malloc()`, `calloc()` and
+  `malloc_consolidate()` decode the link. Profiles 2.27 and 2.31 keep plain
+  fastbin links; 2.43 still has no fastbins in this model. `schema_version`
+  stays 1.
+
 ## [0.18.0] - 2026-12-15
 
 ### Added

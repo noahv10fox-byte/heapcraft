@@ -6,7 +6,7 @@
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 
 _Threshold: `--cov-fail-under=85` (coverage minus 2)_  
-_Version: 0.18.0_
+_Version: 0.19.0_
 
 > **Model the glibc heap, then plan the shortest sequence of calls that reaches**
 > **a known primitive.**
@@ -61,7 +61,7 @@ Follow the law where you live. The authors accept no liability for misuse.
 | ⚡ **fastbins** | LIFO, sizes up to `0x80`, used after tcache is full; removed in 2.43 |
 | 🔁 **unsorted bin** | FIFO, links point at the arena, split when a smaller request fits |
 | 🔑 **Key check** | 2.29 and later abort on a tcache double free with the key intact |
-| 🔗 **Safe-linking** | 2.32 and later store `fd ^ (chunk >> 12)` |
+| 🔗 **Safe-linking** | 2.32 and later store `fd ^ (chunk >> 12)` for tcache and fastbin links |
 
 Modelled profiles: **2.27**, **2.31**, **2.35**, **2.43**. `heapcraft profiles`
 prints them. The CI runs `tools/compare_glibc.py --check` on Ubuntu 22.04, 24.04
@@ -162,8 +162,42 @@ print(h.unsorted_bin())
 ```
 
 Limits: this is an explicit call. `malloc()` and `calloc()` do not trigger it
-automatically. Fastbin chunks are not merged into the top chunk, and the
-fastbin links in this model are not safe-linked.
+automatically. Fastbin chunks are not merged into the top chunk.
+
+## Safe-linked fastbins
+
+On profiles with safe-linking (glibc 2.32 and later, currently 2.35), a freed
+fastbin chunk stores its `fd` as `next ^ (chunk_addr >> 12)`, the same encoding
+tcache uses. `fastbin_chain()`, `malloc()`, `calloc()` and
+`malloc_consolidate()` decode the link. Profiles 2.27 and 2.31 keep plain
+fastbin links; 2.43 has no fastbins in this model.
+
+```python
+from heapcraft.allocator import PROFILES, Heap, u64
+
+h = Heap(PROFILES["2.35"])
+fillers = [h.malloc(0x20) for _ in range(7)]
+a = h.malloc(0x20)
+b = h.malloc(0x20)
+h.malloc(0x20)  # guard
+for rid in fillers:
+    h.free(rid)
+h.free(a)
+h.free(b)
+addr_a, addr_b = h.by_rid[a].addr, h.by_rid[b].addr
+stored = u64(bytes(h.by_rid[b].user[0:8]))
+print(hex(addr_a), hex(addr_b))
+print(hex(stored), stored != addr_a)
+print([hex(x) for x in h.fastbin_chain(0x20)])
+# 0x555555001150 0x555555001180
+# 0x555000554151 True
+# ['0x555555001180', '0x555555001150']
+```
+
+Limits: an encoded link points only at the next chunk; corrupt links are
+decoded the same way as real safe-linking, so `fastbin_chain()` still stops on a
+cycle. The model does not reproduce the `tcache_key` value or glibc's
+`malloc_printerr` checks.
 
 ## Small bins
 

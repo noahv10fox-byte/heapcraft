@@ -8,7 +8,8 @@ exploitation techniques depend on:
 * fastbins hold chunks up to 0x80 bytes, last in first out;
 * the unsorted bin is first in first out and its chunk links point at the arena;
 * the tcache double-free check from 2.29 (the "key" field);
-* safe-linking from 2.32 (fd is stored as `ptr ^ (chunk >> 12)`);
+* safe-linking from 2.32 (tcache and fastbin fd links are stored as
+  `ptr ^ (chunk >> 12)`);
 * 2.43, which drops the fastbins and keeps 16 chunks per tcache bin, so a small
   chunk that does not fit in tcache takes the unsorted bin path.
 
@@ -217,7 +218,8 @@ class Heap:
         if not head:
             return None
         chunk = self._at(head, nb)
-        self.fast[nb] = u64(bytes(chunk.user[0:8])) or None  # chunk.user is a bytearray
+        stored = u64(bytes(chunk.user[0:8]))
+        self.fast[nb] = self._decode(chunk.addr, stored) or None
         return chunk
 
     def fastbin_chain(self, size: int) -> list[int]:
@@ -243,7 +245,7 @@ class Heap:
             seen.add(cur)
             out.append(cur)
             chunk = self._at(cur, nb)
-            nxt = u64(bytes(chunk.user[0:8]))
+            nxt = self._decode(cur, u64(bytes(chunk.user[0:8])))
             cur = nxt or None
         return out
 
@@ -405,7 +407,7 @@ class Heap:
             head = self.fast.get(nb)
             if head == chunk.addr:
                 raise DoubleFree(f"chunk 0x{chunk.addr:x} is already in the fastbin")
-            chunk.user[0:8] = p64(head or 0)
+            chunk.user[0:8] = p64(self._encode(chunk.addr, head or 0))
             self.fast[nb] = chunk.addr
             chunk.in_use = False
             chunk.where = "fastbin"
