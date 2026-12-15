@@ -410,7 +410,8 @@ class Heap:
             chunk.in_use = False
             chunk.where = "fastbin"
         else:
-            self._consolidate(chunk)
+            chunk = self._consolidate(chunk)
+            self.chunks[chunk.addr] = chunk
             chunk.user[0:8] = p64(self.arena)
             chunk.user[8:16] = p64(self.arena)
             self.unsorted.append(chunk.addr)
@@ -418,22 +419,44 @@ class Heap:
             chunk.where = "unsorted"
         self.log.append(f"free({rid}) 0x{chunk.addr:x} -> {chunk.where}")
 
-    def _consolidate(self, chunk: Chunk) -> None:
-        """Merge with the next chunk when it is free. Backwards merge is not modelled."""
+    def _consolidate(self, chunk: Chunk) -> Chunk:
+        """Merge with adjacent free chunks (not tcache/fastbin)."""
+        # forward
         neighbour = self.chunks.get(chunk.addr + chunk.size)
-        if neighbour is None or neighbour.in_use:
-            return
-        if neighbour.where in ("tcache", "fastbin"):
-            return
-        if neighbour.addr in self.unsorted:
-            self.unsorted.remove(neighbour.addr)
-        for bin_ in self.small.values():
-            if neighbour.addr in bin_:
-                bin_.remove(neighbour.addr)
-        chunk.size += neighbour.size
-        del self.chunks[neighbour.addr]
-        chunk.user.extend(neighbour.user)
-        self.log.append(f"coalesce 0x{chunk.addr:x} + 0x{neighbour.addr:x}")
+        if (
+            neighbour is not None
+            and (not neighbour.in_use)
+            and neighbour.where not in ("tcache", "fastbin")
+        ):
+            if neighbour.addr in self.unsorted:
+                self.unsorted.remove(neighbour.addr)
+            for bin_ in self.small.values():
+                if neighbour.addr in bin_:
+                    bin_.remove(neighbour.addr)
+            chunk.size += neighbour.size
+            del self.chunks[neighbour.addr]
+            chunk.user.extend(neighbour.user)
+            self.log.append(f"coalesce 0x{chunk.addr:x} + 0x{neighbour.addr:x}")
+        # backward
+        prev = None
+        for c in self.chunks.values():
+            if c.addr + c.size == chunk.addr:
+                prev = c
+                break
+        if prev is not None and (not prev.in_use) and prev.where not in ("tcache", "fastbin"):
+            if prev.addr in self.unsorted:
+                self.unsorted.remove(prev.addr)
+            for bin_ in self.small.values():
+                if prev.addr in bin_:
+                    bin_.remove(prev.addr)
+            prev.size += chunk.size
+            prev.user.extend(chunk.user)
+            # remove the chunk being freed from chunks map; keep prev
+            if chunk.addr in self.chunks:
+                del self.chunks[chunk.addr]
+            self.log.append(f"coalesce 0x{prev.addr:x} + 0x{chunk.addr:x}")
+            return prev
+        return chunk
 
     def realloc(self, rid: int, size: int) -> int | None:
         """Resize an allocation.

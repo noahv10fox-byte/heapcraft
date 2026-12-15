@@ -152,6 +152,29 @@ Limits: small bins only receive chunks during an unsorted scan; a chunk that
 fits exactly is consumed, not sorted. Consolidation with a free neighbour is
 not modelled backwards.
 
+## Backward consolidation
+
+When a chunk goes to the unsorted bin, the model merges it with free neighbours
+that are not in tcache or fastbin (forward and backward).
+
+```python
+from heapcraft.allocator import Heap, PROFILES
+
+h = Heap(PROFILES["2.31"])
+a = h.malloc(0x500)
+b = h.malloc(0x500)
+guard = h.malloc(0x20)
+h.free(a)
+h.free(b)
+merged = h.chunks[h.unsorted[0]]
+print(len(h.unsorted))
+print(hex(merged.addr), hex(merged.size))
+# 1
+# 0x555555001000 0xa20
+```
+
+Limits: no merge into top. No merge with tcache or fastbin chunks.
+
 ## Calloc
 
 `calloc(count, size)` allocates and clears memory. Like glibc, it skips tcache

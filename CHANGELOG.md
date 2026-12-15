@@ -70,6 +70,12 @@ All notable changes to this project will be documented in this file.
 - `leak` plans now report the actual fd/bk pointers of the unsorted bin chunk,
   so the leaked arena address is visible without re-running the plan.
 
+## [0.16.0] - 2026-12-14
+
+### Added
+- Backward consolidation: when a chunk goes to the unsorted bin, the model
+  merges it with free neighbours that are not in tcache or fastbin.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added
