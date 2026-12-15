@@ -458,6 +458,34 @@ class Heap:
             return prev
         return chunk
 
+    def malloc_consolidate(self) -> list[int]:
+        """Move fastbin chunks to the unsorted bin and merge free neighbours.
+
+        Every chunk in every fastbin leaves the fastbin. It is merged with
+        adjacent free chunks that are not in tcache or fastbin, then linked
+        into the unsorted bin. Tcache chunks are never merged. Returns the
+        addresses now in the unsorted bin.
+        """
+        if not self.fast:
+            return [addr for addr in self.unsorted if addr in self.chunks]
+        pending: list[int] = []
+        for size in sorted(self.fast):
+            pending.extend(self.fastbin_chain(size))
+        self.fast.clear()
+        for addr in pending:
+            chunk = self.chunks.get(addr)
+            if chunk is None:
+                continue
+            chunk.in_use = False
+            chunk.where = "unsorted"
+            merged = self._consolidate(chunk)
+            self.chunks[merged.addr] = merged
+            merged.user[0:8] = p64(self.arena)
+            merged.user[8:16] = p64(self.arena)
+            if merged.addr not in self.unsorted:
+                self.unsorted.append(merged.addr)
+        return list(self.unsorted)
+
     def realloc(self, rid: int, size: int) -> int | None:
         """Resize an allocation.
 

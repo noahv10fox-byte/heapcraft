@@ -5,7 +5,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 
-_Threshold: `--cov-fail-under=85` (coverage minus 2)_
+_Threshold: `--cov-fail-under=85` (coverage minus 2)_  
+_Version: 0.18.0_
 
 > **Model the glibc heap, then plan the shortest sequence of calls that reaches**
 > **a known primitive.**
@@ -68,9 +69,11 @@ and 26.04, so every profile is compared with a real glibc.
 
 ### What it does not reproduce
 
-Per-thread arenas, mmap chunks, `realloc`, the large bin index tree, backwards
-consolidation, `MALLOC_PERTURB_`, and the exact `tcache_key` value. A model can
-be wrong about a real build. That is why it is a planner and not a proof.
+Per-thread arenas, mmap chunks, the large bin index tree, automatic
+`malloc_consolidate` calls during `malloc`/`calloc` (run `Heap.malloc_consolidate()`
+explicitly when a technique needs it), `MALLOC_PERTURB_`, and the exact
+`tcache_key` value. A model can be wrong about a real build. That is why it is a
+planner and not a proof.
 
 ---
 
@@ -132,6 +135,35 @@ be reused.
 Limits: fastbins have no fixed capacity in glibc, so there is no `space_left`
 for them. On profiles without fastbins the chain is always empty. A corrupted
 `fd` stops the traversal instead of looping.
+
+## Fastbin consolidation
+
+`malloc_consolidate()` moves every fastbin chunk to the unsorted bin and merges
+it with adjacent free chunks that are not in tcache. It returns the addresses
+now in the unsorted bin. Tcache chunks are never merged, and a live neighbour
+keeps its size.
+
+```python
+from heapcraft.allocator import PROFILES, Heap
+
+h = Heap(PROFILES["2.31"])
+fillers = [h.malloc(0x20) for _ in range(7)]
+a = h.malloc(0x20)
+b = h.malloc(0x20)
+h.malloc(0x20)  # guard
+for rid in fillers:
+    h.free(rid)  # fill tcache
+h.free(a)
+h.free(b)  # both a and b are now in the fastbin
+print([hex(addr) for addr in h.malloc_consolidate()])
+print(h.unsorted_bin())
+# ['0x555555001150']
+# [{'addr': '0x555555001150', 'size': 96}]
+```
+
+Limits: this is an explicit call. `malloc()` and `calloc()` do not trigger it
+automatically. Fastbin chunks are not merged into the top chunk, and the
+fastbin links in this model are not safe-linked.
 
 ## Small bins
 
@@ -215,8 +247,8 @@ print(h.tcache_count.get(0x50, 0))
 # 1
 ```
 
-Limits: the model does not simulate the malloc_consolidate path that real
-glibc may trigger for large calloc requests.
+Limits: the model does not call `malloc_consolidate()` automatically, as real
+glibc may for large calloc requests; call it explicitly when needed.
 
 ## Realloc
 
@@ -438,9 +470,9 @@ bin esperado antes de envenenar un enlace.
   lectura antes de la escritura.
 - `--depth` por encima de 8 explora un espacio grande; el planificador deja en
   60.000 nodos.
-- El modelo no cubre arenas por hilo, chunks `mmap`, `realloc`, el árbol de
-  bins grandes, consolidación hacia atrás, `MALLOC_PERTURB_` ni el valor exacto
-  de `tcache_key`.
+- El modelo no cubre arenas por hilo, chunks `mmap`, el árbol de bins grandes,
+  `malloc_consolidate` automático durante `malloc`/`calloc`, `MALLOC_PERTURB_`
+  ni el valor exacto de `tcache_key`.
 
 ### Arquitectura del modelo
 
