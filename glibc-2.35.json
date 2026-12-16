@@ -1,0 +1,110 @@
+{
+  "glibc": "2.35",
+  "sizes": {
+    "0x18": {
+      "chunk": 32,
+      "model": 32
+    },
+    "0x19": {
+      "chunk": 48,
+      "model": 48
+    },
+    "0x48": {
+      "chunk": 80,
+      "model": 80
+    },
+    "0x58": {
+      "chunk": 96,
+      "model": 96
+    },
+    "0x100": {
+      "chunk": 272,
+      "model": 272
+    },
+    "0x500": {
+      "chunk": 1296,
+      "model": 1296
+    }
+  },
+  "lifo": [
+    2,
+    1,
+    0
+  ],
+  "tcache": {
+    "freed": 17,
+    "keyed": 7,
+    "key_is_zero": false
+  },
+  "limit": {
+    "limit": 7,
+    "count": 8,
+    "message": "tcache limit 7 for 2.35"
+  },
+  "overflow": {
+    "size": "0x30",
+    "freed_before": 7,
+    "fd": 94369876941526,
+    "bk": 94358014200784,
+    "bin_links": false
+  },
+  "boundary": {
+    "tcache_key": "9c9d46ab3e9a3e2d",
+    "sizes": {
+      "0x3f0": {
+        "chunk": 1024,
+        "in_tcache": true
+      },
+      "0x400": {
+        "chunk": 1040,
+        "in_tcache": true
+      },
+      "0x410": {
+        "chunk": 1056,
+        "in_tcache": false
+      },
+      "0x420": {
+        "chunk": 1072,
+        "in_tcache": false
+      }
+    }
+  },
+  "safe_linking": {
+    "first": 94358016527888,
+    "second": 94358016612768,
+    "stored": 94369778077421,
+    "plain": false,
+    "encoded": true
+  },
+  "unsorted": {
+    "fd": 94615576928336,
+    "bk": 140110410656992,
+    "fd_equals_bk": false,
+    "fd_in_heap": true,
+    "bk_outside_heap": true,
+    "same_malloc": false,
+    "heap": [
+      94615574396928,
+      94615578320896
+    ]
+  },
+  "split": {
+    "base": 94659457085520,
+    "taken": 94659457085520,
+    "same": true,
+    "inside": true,
+    "remainder_fd": 140109123005664,
+    "remainder_bk": 140109123005664,
+    "remainder_links_arena": true
+  },
+  "reuse": {
+    "pointer": 94658111166512,
+    "again": 94658111166512,
+    "reused": true
+  },
+  "double_free": {
+    "code": -6,
+    "aborted": true,
+    "message": true
+  }
+}
