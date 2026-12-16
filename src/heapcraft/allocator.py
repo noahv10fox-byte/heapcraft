@@ -592,6 +592,35 @@ class Heap:
         """The chunks the program still holds a pointer to."""
         return [self.by_rid[rid] for rid in sorted(self.live_rids)]
 
+    def tcache_chain(self, size: int) -> list[int]:
+        """Return the addresses in the tcache for `size`, head first (LIFO).
+
+        `size` may be a request size or a chunk size; it is normalised.
+        Safe-linking is decoded, so the list is the real chunk order.
+        """
+        if size in self.tcache:
+            nb = size
+        else:
+            try:
+                nb = chunk_size(size)
+            except HeapError:
+                return []
+        if nb > self.profile.tcache_max:
+            return []
+        out: list[int] = []
+        seen: set[int] = set()
+        cur = self.tcache.get(nb)
+        while cur:
+            if cur in seen:
+                break
+            seen.add(cur)
+            out.append(cur)
+            chunk = self._at(cur, nb)
+            stored = u64(bytes(chunk.user[0:8]))
+            nxt = self._decode(cur, stored)
+            cur = nxt or None
+        return out
+
     def smallbin_chain(self, size: int) -> list[int]:
         """Return the addresses in the small bin for `size` (FIFO order)."""
         if size in self.small:
@@ -631,6 +660,11 @@ class Heap:
             "tcache_state": tcache_state,
             "fastbins": {
                 f"0x{size:x}": f"0x{head:x}" for size, head in sorted(self.fast.items()) if head
+            },
+            "tcache_chains": {
+                f"0x{size:x}": [f"0x{addr:x}" for addr in self.tcache_chain(size)]
+                for size in sorted(self.tcache)
+                if self.tcache.get(size)
             },
             "fastbin_chains": {
                 f"0x{size:x}": [f"0x{addr:x}" for addr in self.fastbin_chain(size)]
