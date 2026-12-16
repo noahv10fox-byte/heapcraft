@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.21.0] - 2026-12-16
+
+### Added
+- `Heap.fastbin_leaks(size)` returns the raw stored fd and decoded next pointer
+  for each chunk in a fastbin, useful for recovering the safe-linking key.
+  `snapshot()` now includes `fastbin_leaks` (keyed by chunk size) alongside
+  `fastbin_chains`. A corrupted link stops the traversal instead of looping.
+  `schema_version` stays 1.
+
 ## [0.20.0] - 2026-12-16
 
 ### Added

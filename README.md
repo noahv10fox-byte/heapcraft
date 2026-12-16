@@ -6,7 +6,7 @@
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 
 _Threshold: `--cov-fail-under=85` (coverage minus 2)_  
-_Version: 0.20.0_
+_Version: 0.21.0_
 
 > **Model the glibc heap, then plan the shortest sequence of calls that reaches**
 > **a known primitive.**
@@ -135,6 +135,11 @@ be reused.
 Limits: fastbins have no fixed capacity in glibc, so there is no `space_left`
 for them. On profiles without fastbins the chain is always empty. A corrupted
 `fd` stops the traversal instead of looping.
+
+`Heap.fastbin_leaks(size)` exposes the raw stored `fd` and the decoded next
+pointer for each chunk in a fastbin, useful for recovering the safe-linking
+key. `snapshot()` and the JSON report now also include `fastbin_leaks`
+(keyed by chunk size), alongside `fastbin_chains`.
 
 ## Tcache chains
 
