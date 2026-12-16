@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heapcraft"
-version = "0.19.0"
+version = "0.20.0"
 description = "A glibc heap model with a planner for known exploitation primitives."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -26,7 +26,7 @@ Repository = "https://github.com/noahv10fox-byte/heapcraft"
 dev = [
     "pytest>=7",
     "pytest-cov>=4",
-    "ruff>=0.6",
+    "ruff==0.17.7",
     "mypy>=1.0",
     "hypothesis>=6",
   ]
