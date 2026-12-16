@@ -6,7 +6,7 @@
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 
 _Threshold: `--cov-fail-under=85` (coverage minus 2)_  
-_Version: 0.19.0_
+_Version: 0.20.0_
 
 > **Model the glibc heap, then plan the shortest sequence of calls that reaches**
 > **a known primitive.**
@@ -135,6 +135,26 @@ be reused.
 Limits: fastbins have no fixed capacity in glibc, so there is no `space_left`
 for them. On profiles without fastbins the chain is always empty. A corrupted
 `fd` stops the traversal instead of looping.
+
+## Tcache chains
+
+`snapshot()` and the JSON report now also include `tcache_chains`: the full
+list of chunk addresses in each tcache bin, head first (LIFO order). The old
+`tcache` field (head only) stays for compatibility. Useful to see every chunk
+that could be reused from tcache, including under safe-linking.
+
+```json
+{
+  "tcache": { "0x30": [7, "0x5555550011e0"] },
+  "tcache_chains": {
+    "0x30": ["0x5555550011e0", "0x5555550011b0"]
+  }
+}
+```
+
+Limits: a tcache bin holds at most `tcache_count` chunks (7 on 2.31/2.35,
+16 on 2.43). A corrupted `fd` stops the traversal instead of looping. On
+profiles without tcache the chain is always empty.
 
 ## Fastbin consolidation
 
